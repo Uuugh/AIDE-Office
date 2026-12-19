@@ -51,9 +51,12 @@ COPY --from=compose-bin /docker-compose /usr/local/lib/docker/cli-plugins/docker
 RUN npm install -g "@opencode/cli@${OPENCODE_VERSION}"
 
 
-# Playwright + Chromium and its OS libraries. Keep PLAYWRIGHT_VERSION in step with the MCP package.
+# Playwright + Chromium and its OS libraries. The MCP brings its own playwright-core, which wants its own Chromium build, so the browser is installed with that copy first (else browser_navigate says the browser is not installed).
 RUN npm install -g "playwright@${PLAYWRIGHT_VERSION}" "@playwright/mcp@${PLAYWRIGHT_MCP_VERSION}" \
- && playwright install --with-deps chromium \
+ && MCP_CORE="$(node -p "require('path').dirname(require.resolve('playwright-core/package.json',{paths:[require('child_process').execSync('npm root -g').toString().trim()+'/@playwright/mcp']}))")" \
+ && echo "playwright-core used by the MCP: $MCP_CORE" \
+ && node "$MCP_CORE/cli.js" install --with-deps chromium \
+ && playwright install chromium \
  && chmod -R a+rX /opt/playwright
 
 # User aide: uid 1000, gid 100 (group "users" exists in Debian).

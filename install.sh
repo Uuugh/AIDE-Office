@@ -11,7 +11,6 @@ BASE=
 MIG=no
 OLD_STACK=
 OLD_DATA=
-OLD_SSD=
 MIG_ITEMS=()
 # Without a GPU, llama.cpp runs its CPU image. AIDE_GPU names another folder, for tests.
 GPU=${AIDE_GPU:-/dev/dri}
@@ -55,9 +54,12 @@ load_parts() {
     for name in common validate prompt; do
       curl -fsSL -o "$dir/$name.sh" "$RAW/scripts/$name.sh" || die "cannot download scripts/$name.sh"
     done
-    curl -fsSL -o "$dir/db-paths.py" "$RAW/scripts/db-paths.py" || die "cannot download scripts/db-paths.py"
+    mkdir -p "$dir/merge"
+    for name in handoff.tmpl.md prepare-merge.py import-sessions.py swap-db.sh; do
+      curl -fsSL -o "$dir/merge/$name" "$RAW/scripts/merge/$name" || die "cannot download scripts/merge/$name"
+    done
   fi
-  DB_PATHS=$dir/db-paths.py
+  MERGE_DIR=$dir/merge
   # shellcheck source=scripts/common.sh
   source "$dir/common.sh"
   # shellcheck source=scripts/validate.sh
@@ -592,21 +594,6 @@ confirm() {
   [[ $answer != [nN]* ]]
 }
 
-# conflict_choice WHAT SIZE IMPORT: WHAT already exists in the new AIDE. Sets CHOICE to backup, delete or skip.
-conflict_choice() {
-  local what=$1 size=$2 import=$3
-  printf '  There is already a %s in the new AIDE (%s).\n' "$what" "$size"
-  printf '    1) back up the existing %s and replace it with the migrated one   [default]\n' "$what"
-  printf '    2) delete the existing %s and use the migrated one\n' "$what"
-  printf '    3) keep the existing %s and skip the %s\n' "$what" "$import"
-  ask_valid "  Choice [1]: " 1 valid_choice Choice 3
-  case $ANSWER in
-    1) CHOICE=backup ;;
-    2) CHOICE=delete ;;
-    3) CHOICE=skip ;;
-  esac
-}
-
 # act VERB WHAT [NOTE]: show one thing the script does.
 act() { printf '  %-9s %s%s\n' "$1" "$2" "${3:+   ($3)}"; }
 
@@ -687,38 +674,44 @@ find_old_stack() {
   done < <(find "$HOME" -maxdepth 3 -name compose.yaml -not -path "$STACK/*" 2>/dev/null)
 }
 
-# Ask about one item to copy. Items whose source does not exist are not offered.
-mig_item() {
-  local key=$1 label=$2 shown=$3 src=$4 default=$5
-  [[ -e $src ]] || return 0
-  printf -v label '%-27s (%s, %s)' "$label" "$shown" "$(dusize "$src")"
-  mig_ask "$label" "$default" valid_yesno
-  if [[ $ANSWER == yes ]]; then MIG_ITEMS+=("$key"); fi
+# The kinds of material a merge can bring. KEY|label|source (the sources are in the old folders).
+merge_kinds() {
+  printf '%s\n' \
+    "sessions|Sessions and history (OpenCode DB, exports, Claude transcripts)|$OLD_DATA/opencode/data" \
+    "logins|Logins and credentials (OpenCode, Claude, GitHub)|$OLD_DATA/opencode/config/claude_auth" \
+    "config|Config (opencode.jsonc, MCPs, plugins, providers)|$OLD_DATA/opencode/config" \
+    "agents|Agents, skills and rules|$OLD_STACK/workspace/.agents" \
+    "projects|Projects and code repos|$OLD_STACK/workspace/repo" \
+    "documents|Documents, artifacts and deliverables|$OLD_STACK/workspace/deliverables" \
+    "stack|Compose, .env and stack files|$OLD_STACK/compose.yaml" \
+    "secrets|SSH keys and other secrets|$OLD_STACK/secrets"
 }
 
 # Step 5: only questions. Nothing is copied until the last step.
+# One question decides everything: on "no" (the default) nothing else is asked, staged or written.
 migrate_questions() {
+  local key label src line
   MIG_ITEMS=()
-  mig_ask "Migrate from an old setup? (non-destructive. copy only)" no valid_yesno
+  MIG_OTHER=()
+  mig_ask "Merge something from another setup into this one? (copy only)" no valid_yesno
   MIG=$ANSWER
   [[ $MIG == yes ]] || return 0
   mig_ask "Old stack folder" "$(find_old_stack || true)" valid_folder
   OLD_STACK=${ANSWER%/}
   mig_ask "Old data folder (MNT_DOCKER in its .env)" "$(old_env MNT_DOCKER)" valid_folder
   OLD_DATA=${ANSWER%/}
-  OLD_SSD=$(old_env MNT_SSD)
-  mig_item sessions "Copy sessions and logins" "opencode/data" "$OLD_DATA/opencode/data" yes
-  mig_item settings "Copy OpenCode settings" "opencode/config" "$OLD_DATA/opencode/config" yes
-  mig_item claude "Copy the Claude login" "claude_auth" "$OLD_DATA/opencode/config/claude_auth" yes
-  mig_item state "Copy decisions and handoffs" "workspace/.agents" "$OLD_STACK/workspace/.agents/agents" yes
-  mig_item work "Copy deliverables" "deliverables" "$OLD_STACK/workspace/deliverables" yes
-  local r
-  for r in "$OLD_STACK"/workspace/repo/*/; do
-    [[ -d $r ]] || continue
-    r=${r%/}
-    mig_item "repo:${r##*/}" "Copy repo ${r##*/}" "repo" "$r" yes
+  while IFS='|' read -r key label src; do
+    [[ -e $src ]] || continue
+    mig_ask "$label ($(dusize "$src"))" yes valid_yesno
+    if [[ $ANSWER == yes ]]; then MIG_ITEMS+=("$key"); fi
+  done < <(merge_kinds)
+  mig_ask "Other, not listed: a folder or file to stage (empty = none)" "" valid_optional_path
+  line=${ANSWER%/}
+  while [[ -n $line ]]; do
+    if [[ -e $line ]]; then MIG_OTHER+=("$line"); MIG_ITEMS+=(other); else printf '  not found: %s\n' "$line"; fi
+    mig_ask "Another one (empty = done)" "" valid_optional_path
+    line=${ANSWER%/}
   done
-  mig_item models "Copy local models" "$OLD_SSD/models" "$OLD_SSD/models" no
 }
 
 # Folders that sudo created on the way to $1 (below the AIDE home folder) belong to the user, not root.
@@ -760,92 +753,109 @@ containers_using() {
   done < <(docker ps -q 2>/dev/null) | awk -F'|' -v p="$1" '{ for (i = 2; i <= NF; i++) if ($i == p) { sub(/^\//, "", $1); print $1; break } }'
 }
 
-# mig_paths DB AIDE_HOME: the sessions remember the old container's folder, /workspace.
-# In the copied database only: /workspace/repo/X becomes AIDE_HOME/projects/X, /workspace/deliverables
-# becomes AIDE_HOME/projects/deliverables, and any other /workspace becomes AIDE_HOME/staff. The old database is never touched.
-mig_paths() {
-  local db=$1 folder=$2
-  command -v python3 >/dev/null 2>&1 || { act note "no python3: the sessions still say /workspace"; return 0; }
-  # The Python is one shared script, scripts/db-paths.py (the container entrypoint uses it too).
-  as_root python3 -I "$DB_PATHS" rewrite "$db" /workspace/repo "$folder/projects" \
-    /workspace/deliverables "$folder/projects/deliverables" /workspace "$folder/staff" 2>/dev/null |
-    while IFS= read -r n; do act changed "$n entries in the sessions" "/workspace -> $folder/staff and projects"; done
-}
-
 # The three files of the OpenCode database; they always go together.
 DB_FILES=(opencode.db opencode.db-wal opencode.db-shm)
 
-# The sessions: a snapshot of the database (works while it is in use), else a copy of its files.
-# A new empty database must not block it. The old -wal and -shm files never go next to a snapshot.
-mig_sessions() {
-  local src=$OLD_DATA/opencode/data dst=$1 bak mode=files f
-  # A snapshot is consistent even while the old container runs. Without python3, the files are copied.
-  if command -v python3 >/dev/null 2>&1; then mode=snapshot; else
-    act note "no python3: the database files are copied as they are; stop the old container first"
-  fi
-  # The new AIDE holds its own database; it must be stopped before that is moved.
-  run docker compose stop aide >/dev/null 2>&1 || true
-  if as_root test -e "$dst/opencode.db"; then
-    conflict_choice database "$(dusize "$dst/opencode.db")" "sessions import"
-    case $CHOICE in
-      skip) act skipped "sessions: the existing database is kept"; return 0 ;;
-      delete)
-        act deleting "the existing database"
-        for f in "${DB_FILES[@]}"; do as_root rm -f -- "$dst/$f"; done ;;
+# The destination folder of a PATH_ setting, or its default inside the AIDE home folder.
+dest() { local d; d=$(env_get "PATH_$1"); printf '%s' "${d:-$2/$3}"; }
+
+# Last step: stage what was picked in step 5 and write the handoff. Only after a "yes".
+migrate_copy() {
+  local data=$1 local_dir
+  [[ $MIG == yes && ${#MIG_ITEMS[@]} -gt 0 ]] || return 0
+  local_dir=$(dest LOCAL "$data" .local)
+  echo "Staging the old setup for the merge"
+  SUDO_WHY="copy files that the old containers wrote as root"
+  merge_stage "$local_dir"
+  mig_handoff "$data" "$local_dir"
+  SUDO_WHY=''
+}
+
+# The picked kinds are only COPIED (never overwritten) into a staging folder inside the home.
+# The source is read, never changed. The old database goes as a consistent snapshot.
+# Layout: merge-staging/old/<kind>/...  The agent merges later.
+merge_stage() {
+  local stage=$1/state/aide/merge-staging key r n=0 d
+  as_root mkdir -p -- "$stage/old"
+  for key in "${MIG_ITEMS[@]}"; do
+    case $key in
+      sessions)
+        stage_db "$OLD_DATA/opencode/data" "$stage/old/sessions"
+        for d in "$OLD_DATA/claude" "$OLD_DATA/opencode/.claude" "$OLD_STACK/.claude"; do
+          if [[ -d $d ]]; then mig_copy "$d" "$stage/old/transcripts/${d##*/}"; fi
+        done ;;
+      logins)
+        mig_copy "$OLD_DATA/opencode/config/claude_auth" "$stage/old/logins/claude_auth"
+        if [[ -d $OLD_DATA/opencode/config/github_ssh ]]; then mig_copy "$OLD_DATA/opencode/config/github_ssh" "$stage/old/logins/github_ssh"; fi
+        stage_db "$OLD_DATA/opencode/data" "$stage/old/sessions" ;;
+      config) mig_copy "$OLD_DATA/opencode/config" "$stage/old/config" claude_auth github_ssh ;;
+      agents) mig_copy "$OLD_STACK/workspace/.agents" "$stage/old/agents" ;;
+      projects)
+        for r in "$OLD_STACK"/workspace/repo/*/; do
+          if [[ -d $r ]]; then mig_copy "${r%/}" "$stage/old/projects/$(basename -- "$r")"; fi
+        done ;;
+      documents) mig_copy "$OLD_STACK/workspace/deliverables" "$stage/old/documents" ;;
+      stack)
+        as_root mkdir -p -- "$stage/old/stack"
+        for r in compose.yaml .env; do
+          if [[ -e $OLD_STACK/$r ]]; then as_root cp -an -- "$OLD_STACK/$r" "$stage/old/stack/$r"; fi
+        done ;;
+      secrets) mig_copy "$OLD_STACK/secrets" "$stage/old/secrets" ;;
+      other)
+        for r in "${MIG_OTHER[@]}"; do n=$((n + 1)); mig_copy_any "$r" "$stage/old/other/$n-$(basename -- "$r")"; done ;;
     esac
-  fi
+  done
+  # Secrets keep their content exactly; only the permissions are tightened.
+  for d in logins secrets stack sessions; do
+    if as_root test -d "$stage/old/$d"; then as_root chmod -R go-rwx "$stage/old/$d"; fi
+  done
+  as_root chown -R "$OWNER" "$stage"
+  CHANGED=1
+}
+
+# One file or one folder to dst (never overwrites).
+mig_copy_any() {
+  if [[ -d $1 ]]; then mig_copy "$1" "$2"; else as_root mkdir -p -- "$2"; as_root cp -an -- "$1" "$2/"; fi
+}
+
+# The old OpenCode data folder: a snapshot of the database (safe while it runs), the rest copied.
+stage_db() {
+  local src=$1 dst=$2
+  [[ -d $src ]] || return 0
   as_root mkdir -p -- "$dst"
-  bak=$dst/fresh-backup
-  if as_root test -e "$dst/opencode.db"; then
-    act moving "the new database" "to $bak"
-    as_root mkdir -p -- "$bak"
-    for f in "${DB_FILES[@]}"; do
-      if as_root test -e "$dst/$f"; then as_root mv -f -- "$dst/$f" "$bak/$f"; fi
-    done
-  fi
-  if [[ $mode == snapshot ]]; then
+  if [[ -e $src/opencode.db && ! -e $dst/opencode.db ]] && command -v python3 >/dev/null 2>&1; then
     act snapshot "$src/opencode.db" "a consistent copy while it runs"
     as_root python3 -I -c 'import sqlite3, sys
 s = sqlite3.connect("file:" + sys.argv[1] + "?mode=ro", uri=True)
 d = sqlite3.connect(sys.argv[2])
 s.backup(d)
-d.close()' "$src/opencode.db" "$dst/opencode.db" || act failed "the snapshot; nothing was copied for the database"
+d.close()' "$src/opencode.db" "$dst/opencode.db" || act failed "the snapshot; the agent will have to copy it"
+    mig_copy "$src" "$dst" "${DB_FILES[@]}"
   else
-    # The three database files go together.
-    for f in "${DB_FILES[@]}"; do
-      if [[ -e $src/$f ]]; then act copying "$src/$f"; as_root cp -a -- "$src/$f" "$dst/$f"; fi
-    done
+    mig_copy "$src" "$dst"
   fi
-  if as_root test -e "$dst/opencode.db"; then mig_paths "$dst/opencode.db" "$(env_get AIDE_HOME | grep . || echo /home/aide)"; fi
-  mig_copy "$src" "$dst" "${DB_FILES[@]}"
-  CHANGED=1
 }
 
-# The destination folder of a PATH_ setting, or its default inside the AIDE home folder.
-dest() { local d; d=$(env_get "PATH_$1"); printf '%s' "${d:-$2/$3}"; }
-
-# Last step: copy what was chosen in step 5.
-migrate_copy() {
-  local data=$1 key local_dir
-  local_dir=$(dest LOCAL "$data" .local)
-  [[ $MIG == yes && ${#MIG_ITEMS[@]} -gt 0 ]] || return 0
-  echo "Copying from the old setup"
-  SUDO_WHY="copy files that the old containers wrote as root"
-  for key in "${MIG_ITEMS[@]}"; do
-    case $key in
-      sessions) mig_sessions "$local_dir/share/opencode" ;;
-      settings) mig_copy "$OLD_DATA/opencode/config" "$(dest CONFIG "$data" .config)/opencode" claude_auth github_ssh ;;
-      claude) mig_copy "$OLD_DATA/opencode/config/claude_auth" "$data/.claude" ;;
-      state) mig_cp "$OLD_STACK/workspace/.agents/agents" "$local_dir/state/aide" -type f '(' -name decisions.tsv -o -name '*-handoff.md' ')' ;;
-      work) mig_copy "$OLD_STACK/workspace/deliverables" "$(dest PROJECTS "$data" projects)/deliverables" ;;
-      repo:*) mig_copy "$OLD_STACK/workspace/repo/${key#repo:}" "$(dest PROJECTS "$data" projects)/${key#repo:}" ;;
-      models) mig_copy "$OLD_SSD/models" "$(dest MODELS "$data" models)" ;;
-    esac
-  done
-  SUDO_WHY=''
-  if [[ " ${MIG_ITEMS[*]} " == *" sessions "* ]]; then
-    act note "check that the web page lists your sessions"
-  fi
+# Write the merge handoff for the first agent, and the tools it uses, into the AIDE state folder.
+mig_handoff() {
+  local data=$1 local_dir=$2 stage=$2/state/aide/merge-staging out container home
+  out=$local_dir/state/aide/aide-merge-handoff.md
+  home=$(env_get AIDE_HOME); home=${home:-/home/aide}
+  container=aide-office
+  as_root mkdir -p -- "$stage/merge-tools"
+  as_root cp -f -- "$MERGE_DIR/prepare-merge.py" "$MERGE_DIR/import-sessions.py" "$MERGE_DIR/swap-db.sh" "$stage/merge-tools/"
+  as_root chmod 755 "$stage"/merge-tools/*
+  if as_root test -e "$out"; then act skipped "the merge handoff exists: $out"; return 0; fi
+  act writing "$out" "the first agent reads it and merges"
+  sed -e "s|@DATE@|$(date +%F)|g" -e "s|@CONTAINER@|$container|g" \
+      -e "s|@OLD_STACK@|${OLD_STACK//|/\\|}|g" -e "s|@OLD_DATA@|${OLD_DATA//|/\\|}|g" \
+      -e "s|@KINDS@|${MIG_ITEMS[*]}|g" -e "s|@OTHER@|${MIG_OTHER[*]:-none}|g" \
+      -e "s|@NEW_HOME@|$data|g" -e "s|@STAGING_HOST@|$stage|g" \
+      -e "s|@STAGING@|$home/.local/state/aide/merge-staging|g" -e "s|@NEW_STAFF@|$home/staff|g" \
+      "$MERGE_DIR/handoff.tmpl.md" | as_root tee "$out" >/dev/null
+  as_root chown "$OWNER" "$out"
+  own_parents "$out"
+  CHANGED=1
 }
 
 # The old setup's containers may hold its database and ports. Offer to stop them.

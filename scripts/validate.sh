@@ -125,3 +125,6 @@ valid_choice() {
   printf '  %s must be a number from 1 to %s\n' "${1%"${1##*[![:space:]]}"}" "$2"
   return 1
 }
+
+# An empty answer, or an existing file or folder.
+valid_optional_path() { [[ -z $1 || -e $1 ]] || { printf '  not found: %s\n' "$1"; return 1; }; }

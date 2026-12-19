@@ -40,3 +40,9 @@ Compose sets `HOME` and the four `XDG_*` variables from `AIDE_HOME`, so OpenCode
 ## Optional parts
 - Each optional container has its own folder with a `compose.yaml`, listed under `include:` in the top-level `compose.yaml`: `llama.cpp/`, `whisper/`, `watchtower/`, `sandbox-runner/`.
 - `sandbox_runner` is the only container with the docker socket. It mounts the stack folder read-only at the same path as on the host and the sandbox folder, and runs one fixed command when `sandbox/run` appears. The log is `sandbox/out-runner.log`. `aide-office` has no docker access.
+
+## Merge (install.sh, migrate step)
+One question, default no: "Merge something from another setup into this one?". On yes: old folders, a checklist of kinds, optional extra paths.
+`merge_stage` copies read-only into `<state>/aide/merge-staging/old/<kind>/` (never overwrites; DB as sqlite snapshot; secrets chmod go-rwx).
+`mig_handoff` fills `scripts/merge/handoff.tmpl.md` into `<state>/aide/aide-merge-handoff.md` and puts the tools of `scripts/merge/` in `merge-staging/merge-tools/`.
+The installer merges nothing; the first agent does. AIDE-Staff must read the handoff at session start (not edited here).

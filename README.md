@@ -8,7 +8,7 @@ You need Docker with Compose. Run as your normal user:
 curl -fsSLO https://raw.githubusercontent.com/Uuugh/AIDE-Office/main/install.sh && bash install.sh
 ```
 It asks in six steps, each value with a default: versions, folders, credentials, server and sandbox, then it starts AIDE. The stack goes in `~/aide_stack` and your files in `aide-office` inside it. **Run it again any time to change a value**; it finds the earlier install and Enter keeps each value.
-Coming from an older OpenCode or AIDE setup? Say yes at "Migrate" (step 6): it copies, never deletes, and you choose each item.
+Coming from an older OpenCode or AIDE setup, or merging into one that is in use? The first question of the migrate step is "Merge something from another setup into this one?". The default is **no**: nothing more is asked, copied or written. On **yes** you give the old folders and tick the kinds (sessions, logins, config, agents/skills, projects, documents, compose/.env, SSH keys/secrets, other). The installer only copies them, read-only and never overwriting, into `~/.local/state/aide/merge-staging` and writes `~/.local/state/aide/aide-merge-handoff.md`. The first agent reads that handoff and does the merge with you, one topic at a time, after a backup. AIDE-Staff must show that file at session start (`handoff.sh --agent aide-merge show`). Test: `bash tests/merge-test.sh`.
 The first start takes several minutes. Then open `http://HOST:4096` and log in as `opencode` with your password.
 
 llama.cpp (needs a GPU, on by default) and whisper speech-to-text (off by default) are optional; type `none` at their version to leave them out. Whisper has no password, so it is reachable only from the server itself and from AIDE, at `http://whisper:8081`.
