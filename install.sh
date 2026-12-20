@@ -368,8 +368,8 @@ ask_install() {
   local now=no text right prompt
   if wanted "$key"; then now=yes; fi
   case $key in
-    SANDBOX_RUNNER_VERS) printf '%s%s\n' "$indent" "Lets the staff launch the sandbox to test things. A small separate container holds the docker socket (host access); aide has none." ;;
-    FLUTTER_VERS) printf '%s%s\n' "$indent" "Flutter is downloaded only when it is first used. Confirm the repo and version to use, if needed." ;;
+    SANDBOX_RUNNER_VERS) printf '%s* %s\n' "$indent" "A sandbox allows the agents to launch a contained environment to test agents, skills, and code" ;;
+    FLUTTER_REPO) printf '%s* %s\n%s* %s\n' "$indent" "The Flutter SDK is not in the image; it downloads only on first use." "$indent" "The next two questions confirm what to download upon demand." ;;
   esac
   # The ":" ends in the same column as the other questions of this group.
   text="Would you like $name installed?" right="[$now]:"
