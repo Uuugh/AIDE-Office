@@ -108,11 +108,11 @@ services:
 
 # Staff store: the only writer of staff.db. Its folder is NOT mounted into aide. Agents reach it
 # only through the API (store/store-server.py), and it takes only the commands the skill lists.
-# Its files come from the image. Chown PATH_STORE to 1002:100 before the first start.
+# Its files come from the image. Chown PATH_STORE to 1001:100 before the first start.
   store:
     container_name: aide-store
     image: ${AIDE_REPO:-ghcr.io/uuugh/aide-office}:${AIDE_VERS:-latest}
-    user: "1002:100"
+    user: "1001:100"
     entrypoint: ["python3", "-I", "/usr/local/lib/aide-store/store-server.py"]
     environment:
       TZ: ${TZ:-UTC}
