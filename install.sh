@@ -979,14 +979,17 @@ main() {
   local -a dirs=()
   for key in CONFIG:.config LOCAL:.local CACHE:.cache PROJECTS:projects SDKS:sdks SSH:.ssh MODELS:models SANDBOX:sandbox; do
     sub=${key#*:}; key=${key%%:*}
-    dir=$(env_get "PATH_$key"); dir=${dir:-$data/$sub}
+    dir=$(env_get "PATH_$key")
+    # Never create a folder from a default: the path must be set in .env, or the folder is skipped.
+    if [[ -z $dir ]]; then echo "Not creating $sub: PATH_$key is not set in .env"; continue; fi
     dirs+=("$dir")
     if [[ $key == SSH ]]; then act creating "$dir" "mode 700"; else act creating "$dir"; fi
     run mkdir -p -- "$dir"
     if [[ $key == SSH ]]; then run chmod 700 "$dir" 2>/dev/null || as_root chmod 700 "$dir"; fi
   done
   local staff
-  staff=$(env_get PATH_STAFF); staff=${staff:-$data/staff}
+  staff=$(env_get PATH_STAFF)
+  # No default folder: PATH_STAFF must be set in .env, or the staff step is skipped.
   if (( ${AIDE_AS_USER:-$EUID} != 0 )); then
     box '' <<'EOF'
 The remaining items need root (sudo) to create:
@@ -997,10 +1000,14 @@ EOF
     SUDO_OK=1
     (( DRY_RUN )) || sudo -v
   fi
-  act creating "$staff" "root-owned, read-only for agents"
-  as_root mkdir -p -- "$staff"
-  as_root chown root:root "$staff"
-  act chown "$staff" "root:root"
+  if [[ -z $staff ]]; then
+    echo "Not creating staff: PATH_STAFF is not set in .env"
+  else
+    act creating "$staff" "root-owned, read-only for agents"
+    as_root mkdir -p -- "$staff"
+    as_root chown root:root "$staff"
+    act chown "$staff" "root:root"
+  fi
   if (( $(id -u) != 1000 )); then
     for dir in "${dirs[@]}" "$data"; do
       act chown "$dir" "$OWNER"
@@ -1008,9 +1015,9 @@ EOF
     done
   fi
   if wanted LLAMA_VERS; then
-    dir=$(env_get PATH_MODELS); dir=${dir:-$data/models}
-    # llama.cpp is started with this preset file.
-    if [[ ! -e $dir/models.ini ]]; then
+    dir=$(env_get PATH_MODELS)
+    # llama.cpp is started with this preset file. No default folder: PATH_MODELS must be set in .env.
+    if [[ -z $dir ]]; then echo "Not creating models.ini: PATH_MODELS is not set in .env"; elif [[ ! -e $dir/models.ini ]]; then
       act creating "$dir/models.ini" "root"
       as_root touch "$dir/models.ini"
     fi
