@@ -80,6 +80,26 @@ services:
     cpus: ${SANDBOX_CPUS:-2}
     pids_limit: 512
 
+# Playground: a second AIDE with the same image, for testing updates and new agents and skills.
+# Its own home folder (PATH_HOME/playground). No secrets, no SSH, no projects, no live staff.
+# Put a copy of AIDE-Staff at PATH_HOME/playground/staff before you start it. Pull the image first.
+  playground:
+    container_name: aide-playground
+    profiles: ["playground"]
+    image: ${AIDE_REPO:-ghcr.io/uuugh/aide-office}:${AIDE_VERS:-latest}
+    stdin_open: true
+    tty: true
+    working_dir: ${AIDE_HOME:-/home/aide}/staff
+    environment:
+      TZ: ${TZ:-UTC}
+      HOME: ${AIDE_HOME:-/home/aide}
+      AIDE_HOME: ${AIDE_HOME:-/home/aide}
+    ports:
+      - ${PLAYGROUND_PORT:-4097}:4096
+    volumes:
+      - ${PATH_HOME:-${PATH_STACK:-.}/aide-office}/playground:${AIDE_HOME:-/home/aide}
+    restart: "no"
+
 # Secret files, never committed and never mounted into ~/aide-office.
 secrets:
   opencode_password:
