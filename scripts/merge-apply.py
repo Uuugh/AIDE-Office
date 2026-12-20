@@ -51,20 +51,31 @@ def loadc(path):
     return json.loads(re.sub(r",(\s*[}\]])", r"\1", "".join(out)))
 
 
-ALLOWED = ("mcp", "providers")  # dicts: whole entries by name; plugins are lists (see below)
+def add_named(new, old, path, added):
+    """Add the entries of old that new lacks, by name. Existing entries are never changed."""
+    for name, v in old.items():
+        if name not in new:
+            new[name] = v; added.append("%s/%s" % (path, name))
+
+
+def add_section(new, old, key, added):
+    """mcp and providers: flat (key.<name>) or nested (key.servers.<name>, key.entries...). If both files have a
+    nested dict of the same name whose values are all dicts of dicts, merge one level deeper per name."""
+    if not isinstance(old.get(key), dict): return
+    if key not in new: new[key] = {}
+    if not isinstance(new[key], dict): return
+    for name, v in old[key].items():
+        if name == "servers" and isinstance(v, dict) and isinstance(new[key].get("servers"), dict):
+            add_named(new[key]["servers"], v, key + "/servers", added)   # v2: mcp.servers.<name>
+        elif name not in new[key]:
+            new[key][name] = v; added.append("%s/%s" % (key, name))
 
 
 def add_missing(new, old):
-    """Add only missing mcp servers, plugins and providers entries. Existing entries are never changed."""
+    """Add ONLY missing mcp servers, plugins and providers entries. Existing entries are never changed."""
     added = []
-    for k in ALLOWED:
-        if isinstance(old.get(k), dict):
-            if not isinstance(new.get(k), dict) and k not in new:
-                new[k] = {}
-            if isinstance(new.get(k), dict):
-                for name, v in old[k].items():
-                    if name not in new[k]:
-                        new[k][name] = v; added.append("%s/%s" % (k, name))
+    for k in ("mcp", "providers"):
+        add_section(new, old, k, added)
     for k in ("plugin", "plugins"):
         if isinstance(old.get(k), list):
             if k not in new: new[k] = []

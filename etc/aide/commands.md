@@ -7,6 +7,6 @@ Run on the host, not in the container. You cannot run them: the container has no
 | `aide-cli` | Opens the OpenCode TUI in this container, as `aide`. |
 | `aide-sandbox` | Runs the job in `AIDE_HOME/sandbox` in a fresh throwaway AIDE. |
 
-If the host runs the optional sandbox runner, you can start the sandbox yourself: put the job in `AIDE_HOME/sandbox`, create the empty file `sandbox/run`, and read `sandbox/out-runner.log` and `sandbox/out/`. The runner starts within 2 seconds. If it is not installed, nothing happens: ask the user to run `aide-sandbox`.
+If the host runs the sandbox runner (installed by default), you can start the sandbox yourself: put the job in `AIDE_HOME/sandbox`, create the empty file `sandbox/run`, and read `sandbox/out-runner.log` and `sandbox/out/`. The runner starts within 2 seconds. If it is not installed, nothing happens: ask the user to run `aide-sandbox`.
 
 These are the only user commands now. Do not name others.

@@ -15,8 +15,8 @@ ARG OPENCODE_VERSION=2.5.1
 # FLUTTER_VERS (env, optional): empty = stable channel, or a tag such as 3.50.2.
 # renovate: datasource=npm depName=@playwright/mcp
 ARG PLAYWRIGHT_MCP_VERSION=0.0.87
-# renovate: datasource=npm depName=playwright
-ARG PLAYWRIGHT_VERSION=1.60.0
+# Must equal the playwright-core version of the MCP above, else two Chromium builds are needed.
+ARG PLAYWRIGHT_VERSION=1.66.0-alpha-2026-12-10
 # Claude Code comes from the signed apt repo. Empty = newest "stable" build.
 ARG CLAUDE_CODE_VERSION=
 
@@ -51,12 +51,13 @@ COPY --from=compose-bin /docker-compose /usr/local/lib/docker/cli-plugins/docker
 RUN npm install -g "@opencode/cli@${OPENCODE_VERSION}"
 
 
-# Playwright + Chromium and its OS libraries. The MCP brings its own playwright-core, which wants its own Chromium build, so the browser is installed with that copy first (else browser_navigate says the browser is not installed).
+# Playwright + ONE Chromium. The MCP brings its own playwright-core, which wants its own Chromium build.
+# PLAYWRIGHT_VERSION is pinned to that same version (npm view @playwright/mcp@VERSION dependencies), so the
+# global CLI and the MCP want the same build, and only the MCP's copy installs the browser.
 RUN npm install -g "playwright@${PLAYWRIGHT_VERSION}" "@playwright/mcp@${PLAYWRIGHT_MCP_VERSION}" \
  && MCP_CORE="$(node -p "require('path').dirname(require.resolve('playwright-core/package.json',{paths:[require('child_process').execSync('npm root -g').toString().trim()+'/@playwright/mcp']}))")" \
- && echo "playwright-core used by the MCP: $MCP_CORE" \
  && node "$MCP_CORE/cli.js" install --with-deps chromium \
- && playwright install chromium \
+ && echo "Chromium installed for playwright-core $(node -p "require('$MCP_CORE/package.json').version") (global playwright ${PLAYWRIGHT_VERSION}):" && ls /opt/playwright \
  && chmod -R a+rX /opt/playwright
 
 # User aide: uid 1000, gid 100 (group "users" exists in Debian).

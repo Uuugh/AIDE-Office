@@ -284,7 +284,7 @@ wanted() {
   local value default=none
   case $1 in
     FLUTTER_VERS) default=stable ;;
-    WATCHTOWER_VERS) default=latest ;;
+    WATCHTOWER_VERS|SANDBOX_RUNNER_VERS) default=latest ;;
     LLAMA_VERS) default=$(llama_default) ;;
   esac
   value=$(env_get "$1")

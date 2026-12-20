@@ -74,3 +74,21 @@ echo "$out$out2" | grep -q 'SECRET\|KEEPME' && { echo "FAIL: a value was printed
 rm "$live/opencode.db"
 python3 -I "$repo/scripts/merge-apply.py" "$home" | grep -q 'waiting' || { echo "FAIL: should wait"; exit 1; }
 echo "PASS apply: missing logins added, working kept, config add-only, idempotent, waits without DB"
+
+# 5. v2 config: mcp.servers.<name>; providers stay flat
+h2=$t/home2; mkdir -p "$h2/.local/state/aide/merge-staging/old" "$h2/.config/opencode"
+cat > "$h2/.local/state/aide/merge-staging/old/opencode.jsonc" <<'J'
+{ "model": "OLD", "agents": {"a": {}}, "experimental": {"x": true},
+  "mcp": {"servers": {"exa": {"url": "OLD-exa"}, "context7": {"url": "OLD-c7"}, "playwright": {"command": ["pw"]}, "dart": {"command": ["dart"]}}} }
+J
+cat > "$h2/.config/opencode/opencode.jsonc" <<'J'
+{ "model": "NEW", "mcp": {"servers": {"exa": {"url": "keep-exa"}, "context7": {"url": "keep-c7"}}} }
+J
+python3 -I "$repo/scripts/merge-apply.py" "$h2" > "$t/o3"
+grep -q 'config: added mcp/servers/playwright, mcp/servers/dart' "$t/o3" || { echo "FAIL: mcp servers not added: $(cat "$t/o3")"; exit 1; }
+py 'import json,sys; c=json.load(open(sys.argv[1])); s=c["mcp"]["servers"]
+assert set(s)=={"exa","context7","playwright","dart"}, s
+assert s["exa"]=={"url":"keep-exa"} and s["context7"]=={"url":"keep-c7"}, s
+assert set(c)=={"model","mcp"} and c["model"]=="NEW", c' "$h2/.config/opencode/opencode.jsonc" || { echo "FAIL: mcp servers content"; exit 1; }
+python3 -I "$repo/scripts/merge-apply.py" "$h2" | grep -q 'config: nothing missing' || { echo "FAIL: second run added something"; exit 1; }
+echo "PASS mcp.servers: playwright and dart added, exa/context7 unchanged, nothing else, idempotent"
