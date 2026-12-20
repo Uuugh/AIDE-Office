@@ -64,6 +64,6 @@ jobs:
           context: .
           file: sandbox-runner/Dockerfile
           push: true
-          tags: ghcr.io/${{ github.repository_owner }}/aide-sandbox-runner:latest
+          tags: ghcr.io/uuugh/aide-sandbox-runner:latest
           cache-from: type=gha,scope=runner
           cache-to: type=gha,mode=max,scope=runner
