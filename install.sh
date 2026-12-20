@@ -995,7 +995,7 @@ EOF
     # The folder is created only from a path that is written in .env. The default is written there first.
     if [[ -z $dir ]]; then
       if [[ $key == MODELS ]]; then echo "Not creating models: set PATH_MODELS in .env"; continue; fi
-      env_set "PATH_$key" "$data/$sub"; dir=$(env_get "PATH_$key")
+      env_set "PATH_$key" "$data/$sub"; dir="$data/$sub"
     fi
     if [[ $key == STAFF ]]; then
       # The staff folder is root-owned, so the agents cannot edit their own rules.
