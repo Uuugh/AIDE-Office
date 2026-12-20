@@ -61,6 +61,23 @@ RUN set -e; \
     opencode --version
 
 
+# openusage: usage readings for the usage skill. Pinned release binary, checksum checked, MIT
+# (author Jan Baraniewski, see THIRD-PARTY-LICENSES.md). Cookie reading and the hub are NOT used:
+# the usage skill must never run "openusage hub" or enable browser cookies. Its update check
+# contacts GitHub: the usage skill tells the user to check for updates by hand.
+# renovate: datasource=github-releases depName=janekbaraniewski/openusage
+ARG OPENUSAGE_VERSION=0.26.3
+ARG OPENUSAGE_SHA256=171aae210ff93f423b0a7b6be276a1ccda2045c53ebe9db6362364b841225960
+RUN set -e; \
+    tmp="$(mktemp -d)"; \
+    curl -fsSL "https://github.com/janekbaraniewski/openusage/releases/download/v${OPENUSAGE_VERSION}/openusage_${OPENUSAGE_VERSION}_linux_amd64.tar.gz" -o "$tmp/openusage.tgz"; \
+    echo "${OPENUSAGE_SHA256}  $tmp/openusage.tgz" | sha256sum -c -; \
+    tar -xzf "$tmp/openusage.tgz" -C "$tmp"; \
+    bin="$(find "$tmp" -type f -name openusage | head -1)"; \
+    install -m 755 "$bin" /usr/local/bin/openusage; \
+    rm -rf "$tmp"; \
+    openusage --version
+
 # Playwright + ONE Chromium. The MCP brings its own playwright-core, which wants its own Chromium build.
 # PLAYWRIGHT_VERSION is pinned to that same version (npm view @playwright/mcp@VERSION dependencies), so the
 # global CLI and the MCP want the same build, and only the MCP's copy installs the browser.
