@@ -979,9 +979,14 @@ main() {
   local -a dirs=()
   for key in CONFIG:.config LOCAL:.local CACHE:.cache PROJECTS:projects SDKS:sdks SSH:.ssh MODELS:models SANDBOX:sandbox; do
     sub=${key#*:}; key=${key%%:*}
+    # Local models are only for llama.cpp or whisper. Without them there is no models folder.
+    if [[ $key == MODELS ]] && ! wanted LLAMA_VERS && ! wanted WHISPER_VERS; then continue; fi
     dir=$(env_get "PATH_$key")
-    # Never create a folder from a default: the path must be set in .env, or the folder is skipped.
-    if [[ -z $dir ]]; then echo "Not creating $sub: PATH_$key is not set in .env"; continue; fi
+    # The folder is created only from a path that is written in .env. The default is written there first.
+    if [[ -z $dir ]]; then
+      if [[ $key == MODELS ]]; then echo "Not creating models: set PATH_MODELS in .env"; continue; fi
+      env_set "PATH_$key" "$data/$sub"; dir=$(env_get "PATH_$key")
+    fi
     dirs+=("$dir")
     if [[ $key == SSH ]]; then act creating "$dir" "mode 700"; else act creating "$dir"; fi
     run mkdir -p -- "$dir"
@@ -989,7 +994,7 @@ main() {
   done
   local staff
   staff=$(env_get PATH_STAFF)
-  # No default folder: PATH_STAFF must be set in .env, or the staff step is skipped.
+  if [[ -z $staff ]]; then env_set PATH_STAFF "$data/staff"; staff=$(env_get PATH_STAFF); fi
   if (( ${AIDE_AS_USER:-$EUID} != 0 )); then
     box '' <<'EOF'
 The remaining items need root (sudo) to create:
