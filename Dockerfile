@@ -26,9 +26,9 @@ ENV DEBIAN_FRONTEND=noninteractive \
 
 # Base tools. Flutter needs: curl git unzip xz-utils zip libglu1-mesa.
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      bash ca-certificates curl gnupg git openssh-client \
+      bash bubblewrap ca-certificates curl gnupg git openssh-client \
       nodejs npm python3 python3-pip python3-yaml \
-      gosu pandoc ripgrep shellcheck unzip xz-utils zip libglu1-mesa \
+      gosu pandoc ripgrep shellcheck socat unzip xz-utils zip libglu1-mesa \
  && pandoc --version \
  && rm -rf /var/lib/apt/lists/*
 

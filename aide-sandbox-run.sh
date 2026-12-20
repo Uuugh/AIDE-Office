@@ -86,6 +86,10 @@ cd "$BOX"
 rm -rf -- "$BOX/out"
 mkdir -p "$BOX/out"
 cp -- "$log" "$BOX/out/result.log"
+# If status is 0, but the job's own output reports failure (e.g. exit=[1-9] or Error:), set status to 1.
+if [ "$status" -eq 0 ] && grep -qE 'exit=[1-9]|Error:' "$log"; then
+  status=1
+fi
 printf '%s\n' "$status" > "$BOX/out/status"
 cat "$log"
 printf 'aide-sandbox-run: exit %s, results in %s/out\n' "$status" "$BOX" >&2
