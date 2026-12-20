@@ -86,8 +86,12 @@ cd "$BOX"
 rm -rf -- "$BOX/out"
 mkdir -p "$BOX/out"
 cp -- "$log" "$BOX/out/result.log"
-# If status is 0, but the job's own output reports failure (e.g. exit=[1-9] or Error:), set status to 1.
-if [ "$status" -eq 0 ] && grep -qE 'exit=[1-9]|Error:' "$log"; then
+# If status is non-zero, or the log has "RESULT: FAIL", or the log lacks "RESULT: PASS", status becomes 1.
+if [ "$status" -eq 0 ]; then
+  if grep -q '^RESULT: FAIL$' "$log" || ! grep -q '^RESULT: PASS$' "$log"; then
+    status=1
+  fi
+else
   status=1
 fi
 printf '%s\n' "$status" > "$BOX/out/status"
