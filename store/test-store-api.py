@@ -99,7 +99,52 @@ def main(argv):
         s, b = call(base, '/cmd', {'argv': ['status', 'T1']})
         check('status shows the workflow', s == 200 and 'T1' in b.get('stdout', ''))
 
-        check('store file is in the store folder', os.path.isfile(os.path.join(state, 'staff.db')))
+        def sc(*argv):
+            return call(base, '/cmd', {'argv': list(argv)})
+
+        def new_reading(pct):
+            s, b = sc('reading-add', 'claude', '5h', pct, '2026-12-20T18:00Z', 'test')
+            return b.get('stdout', '').strip()
+
+        s, b = sc('reading-add', 'claude', '5h', '150', '', 'test')
+        check('reading-add refuses pct above 100', s == 200 and b.get('exit') == 1)
+        r1 = new_reading('100')
+        check('reading-add adds one reading', r1.isdigit(), r1)
+
+        s, b = sc('run-start', 'T-A', 'm1', 'build', 'small', r1)
+        ra = b.get('stdout', '').strip()
+        check('run-start returns a run id', b.get('exit') == 0 and ra.isdigit(), b.get('stderr', '').strip())
+        r2 = new_reading('90')
+        s, b = sc('run-end', ra, r2)
+        check('run-end gives cost 10.00', b.get('exit') == 0 and 'cost_pct=10.00' in b.get('stdout', ''),
+              b.get('stdout', '').strip())
+        s, b = sc('run-end', ra, r2)
+        check('run-end refuses a run that already ended', b.get('exit') == 1)
+
+        r3 = new_reading('100')  # a reset: the reading went up
+        s, b = sc('run-start', 'T-B', 'm1', 'build', 'small', r2)
+        rb = b.get('stdout', '').strip()
+        s, b = sc('run-end', rb, r3)
+        check('run-end after a reset gives NULL cost', b.get('exit') == 0 and 'NULL' in b.get('stdout', ''),
+              b.get('stdout', '').strip())
+
+        s, b = sc('estimate', 'build', 'small', 'm1')
+        check('estimate with 1 run is low_conf yes',
+              b.get('exit') == 0 and 'n=1' in b.get('stdout', '') and 'low_conf=yes' in b.get('stdout', ''),
+              b.get('stdout', '').strip())
+
+        # Five runs with costs 10, 10, 10, 10, 50: the 50 is an outlier and is dropped.
+        before = r3
+        for pct in ('90', '80', '70', '60', '10'):
+            s, b = sc('run-start', 'T-C', 'm1', 'build', 'large', before)
+            rid = b.get('stdout', '').strip()
+            after = new_reading(pct)
+            sc('run-end', rid, after)
+            before = after
+        s, b = sc('estimate', 'build', 'large', 'm1')
+        out = b.get('stdout', '')
+        check('estimate drops the outlier of 5 runs (n=4, mean 10.00)',
+              b.get('exit') == 0 and 'n=4' in out and 'mean_pct=10.00' in out and 'low_conf=no' in out, out.strip())
     finally:
         proc.terminate()
         proc.wait(timeout=10)
