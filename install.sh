@@ -977,24 +977,6 @@ main() {
   echo "Creating folders"
   local key sub dir
   local -a dirs=()
-  for key in CONFIG:.config LOCAL:.local CACHE:.cache PROJECTS:projects SDKS:sdks SSH:.ssh MODELS:models SANDBOX:sandbox; do
-    sub=${key#*:}; key=${key%%:*}
-    # Local models are only for llama.cpp or whisper. Without them there is no models folder.
-    if [[ $key == MODELS ]] && ! wanted LLAMA_VERS && ! wanted WHISPER_VERS; then continue; fi
-    dir=$(env_get "PATH_$key")
-    # The folder is created only from a path that is written in .env. The default is written there first.
-    if [[ -z $dir ]]; then
-      if [[ $key == MODELS ]]; then echo "Not creating models: set PATH_MODELS in .env"; continue; fi
-      env_set "PATH_$key" "$data/$sub"; dir=$(env_get "PATH_$key")
-    fi
-    dirs+=("$dir")
-    if [[ $key == SSH ]]; then act creating "$dir" "mode 700"; else act creating "$dir"; fi
-    run mkdir -p -- "$dir"
-    if [[ $key == SSH ]]; then run chmod 700 "$dir" 2>/dev/null || as_root chmod 700 "$dir"; fi
-  done
-  local staff
-  staff=$(env_get PATH_STAFF)
-  if [[ -z $staff ]]; then env_set PATH_STAFF "$data/staff"; staff=$(env_get PATH_STAFF); fi
   if (( ${AIDE_AS_USER:-$EUID} != 0 )); then
     box '' <<'EOF'
 The remaining items need root (sudo) to create:
@@ -1005,14 +987,28 @@ EOF
     SUDO_OK=1
     (( DRY_RUN )) || sudo -v
   fi
-  if [[ -z $staff ]]; then
-    echo "Not creating staff: PATH_STAFF is not set in .env"
-  else
-    act creating "$staff" "root-owned, read-only for agents"
-    as_root mkdir -p -- "$staff"
-    as_root chown root:root "$staff"
-    act chown "$staff" "root:root"
-  fi
+  for key in CONFIG:.config LOCAL:.local CACHE:.cache PROJECTS:projects SDKS:sdks SSH:.ssh MODELS:models SANDBOX:sandbox STAFF:staff; do
+    sub=${key#*:}; key=${key%%:*}
+    # Local models are only for llama.cpp or whisper. Without them there is no models folder.
+    if [[ $key == MODELS ]] && ! wanted LLAMA_VERS && ! wanted WHISPER_VERS; then continue; fi
+    dir=$(env_get "PATH_$key")
+    # The folder is created only from a path that is written in .env. The default is written there first.
+    if [[ -z $dir ]]; then
+      if [[ $key == MODELS ]]; then echo "Not creating models: set PATH_MODELS in .env"; continue; fi
+      env_set "PATH_$key" "$data/$sub"; dir=$(env_get "PATH_$key")
+    fi
+    if [[ $key == STAFF ]]; then
+      # The staff folder is root-owned, so the agents cannot edit their own rules.
+      act creating "$dir" "root-owned, read-only for agents"
+      as_root mkdir -p -- "$dir"
+      as_root chown root:root "$dir"
+      continue
+    fi
+    dirs+=("$dir")
+    if [[ $key == SSH ]]; then act creating "$dir" "mode 700"; else act creating "$dir"; fi
+    run mkdir -p -- "$dir"
+    if [[ $key == SSH ]]; then run chmod 700 "$dir" 2>/dev/null || as_root chmod 700 "$dir"; fi
+  done
   if (( $(id -u) != 1000 )); then
     for dir in "${dirs[@]}" "$data"; do
       act chown "$dir" "$OWNER"
