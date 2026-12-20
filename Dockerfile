@@ -83,6 +83,8 @@ COPY aide-staff-update.sh /usr/local/bin/aide-staff-update
 COPY aide-sandbox-run.sh /usr/local/bin/aide-sandbox-run
 COPY scripts/db-paths.py /usr/local/bin/aide-db-paths
 COPY scripts/merge-apply.py /usr/local/bin/aide-merge-apply
+# The staff store API, run by the store service in compose. Code comes from the image, never from a mount.
+COPY store/store-server.py store/staffdb.py /usr/local/lib/aide-store/
 # The environment file for the agents, and the OpenCode system config that loads it.
 COPY etc/ /etc/
 # Old alias name: installs made before the rename still call aide-office-update.

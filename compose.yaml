@@ -29,6 +29,10 @@ services:
       FLUTTER_REPO: ${FLUTTER_REPO:-}
       FLUTTER_VERS: ${FLUTTER_VERS:-}
       LLAMA_PORT: ${LLAMA_PORT:-9931}
+      STAFF_STORE_URL: http://store:8765
+    networks:
+      - default
+      - staff
     secrets:
       - opencode_password
     ports:
@@ -102,6 +106,27 @@ services:
       - ${PATH_HOME:-${PATH_STACK:-.}/aide-office}/playground:${AIDE_HOME:-/home/aide}
     restart: "no"
 
+# Staff store: the only writer of staff.db. Its folder is NOT mounted into aide. Agents reach it
+# only through the API (store/store-server.py), and it takes only the commands the skill lists.
+# Its files come from the image. Chown PATH_STORE to 1002:100 before the first start.
+  store:
+    container_name: aide-store
+    image: ${AIDE_REPO:-ghcr.io/uuugh/aide-office}:${AIDE_VERS:-latest}
+    user: "1002:100"
+    entrypoint: ["python3", "-I", "/usr/local/lib/aide-store/store-server.py"]
+    environment:
+      TZ: ${TZ:-UTC}
+      AIDE_STATE_DIR: /var/lib/aide-store
+      STORE_PORT: "8765"
+      STORE_BIND: "0.0.0.0"
+    volumes:
+      - ${PATH_STORE:-${PATH_STACK:-.}/aide-store}:/var/lib/aide-store
+    networks:
+      - staff
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+
 # Secret files, never committed and never mounted into ~/aide-office.
 secrets:
   opencode_password:
@@ -110,5 +135,8 @@ secrets:
     file: ${PATH_SECRETS:-./.secrets}/sandbox_api_key
 
 # The sandbox is not on the network of the other services.
+# staff: internal, so the store has no route out. Only aide and store are on it.
 networks:
   sandbox: {}
+  staff:
+    internal: true
