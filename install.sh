@@ -342,6 +342,11 @@ llama.cpp version. Type one, or none to skip it:
     https://github.com/ggml-org/llama.cpp/pkgs/container/llama.cpp
 EOF
       ;;
+    FLUTTER_VERS) box '' <<'EOF'
+The Flutter SDK is not in the image: it downloads only on first use.
+Type stable, a tag or a branch, or none to turn Flutter off.
+EOF
+      ;;
     GIT_USER_EMAIL) box '' <<'EOF'
 git email "none" is on purpose. A personal address found on this computer
 is never offered, because it would show in every commit.
