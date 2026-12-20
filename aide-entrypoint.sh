@@ -86,6 +86,12 @@ db_paths() {
 }
 db_paths || log "WARN: database path rewrite failed"
 
+# Merge: add the old logins and config that this AIDE lacks (only after the user said yes to the installer's merge question).
+# No opencode process runs yet. Nothing is replaced or removed; values are never logged.
+if [ -d "$AIDE_HOME/.local/state/aide/merge-staging/old" ] && [ -f /usr/local/bin/aide-merge-apply ]; then
+  gosu aide python3 -I /usr/local/bin/aide-merge-apply "$AIDE_HOME" 2>&1 | while IFS= read -r l; do log "merge: $l"; done || true
+fi
+
 # Flutter SDK in the sdks mount, driven by FLUTTER_VERS:
 #   empty = the stable branch (flutter upgrade works); a tag such as 3.50.2 = pinned (upgrade does not).
 # The version is applied at every start, not only the first install.

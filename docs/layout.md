@@ -42,7 +42,6 @@ Compose sets `HOME` and the four `XDG_*` variables from `AIDE_HOME`, so OpenCode
 - `sandbox_runner` is the only container with the docker socket. It mounts the stack folder read-only at the same path as on the host and the sandbox folder, and runs one fixed command when `sandbox/run` appears. The log is `sandbox/out-runner.log`. `aide-office` has no docker access.
 
 ## Merge (install.sh, migrate step)
-One question, default no: "Merge something from another setup into this one?". On yes: old folders, a checklist of kinds, optional extra paths.
-`merge_stage` copies read-only into `<state>/aide/merge-staging/old/<kind>/` (never overwrites; DB as sqlite snapshot; secrets chmod go-rwx).
-`mig_handoff` fills `scripts/merge/handoff.tmpl.md` into `<state>/aide/aide-merge-handoff.md` and puts the tools of `scripts/merge/` in `merge-staging/merge-tools/`.
-The installer merges nothing; the first agent does. AIDE-Staff must read the handoff at session start (not edited here).
+One question, default no. On yes: a folder under projects with the old data. `migrate_copy` stages it read-only in `<state>/aide/merge-staging/old/` (no overwrite; DB as sqlite snapshot; go-rwx) and writes the pointer `<state>/aide/aide-merge-handoff.md`.
+`scripts/merge-apply.py` (image: `aide-merge-apply`) runs from `aide-entrypoint.sh` before opencode starts: adds missing credential rows (by integration + label), `~/.claude/.credentials.json` if absent, and missing keys of `opencode.jsonc` (backup kept). Before the first start the DB does not exist, so logins wait for the next start.
+Everything else is the first agent's job (skill `aide-core-skill-migrate`; AIDE-Staff must show the pointer at session start).

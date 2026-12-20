@@ -1,42 +1,69 @@
 #!/usr/bin/env bash
-# Offline test: the merge question is asked, and a merge writes the staging folder and the handoff.
-# Run: bash tests/merge-test.sh   (uses a temp dir; needs python3; no docker, no sudo)
+# Offline test of the merge: question, staging, pointer file, and scripts/merge-apply.py. Temp dir only.
+# Run: bash tests/merge-test.sh   (needs python3; no docker, no sudo)
 set -euo pipefail
 repo=$(cd "$(dirname -- "$0")/.." && pwd)
 t=$(mktemp -d); trap 'rm -rf -- "$t"' EXIT
-mkdir -p "$t/old/workspace" "$t/data/opencode/data" "$t/data/opencode/config" "$t/home" "$t/stack"
-printf 'MNT_DOCKER=%s\n' "$t/data" > "$t/old/.env"
-python3 -I -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute("create table t(x)"); c.commit()' "$t/data/opencode/data/opencode.db"
-echo '{}' > "$t/data/opencode/config/opencode.jsonc"
+home=$t/home; proj=$home/projects; old=$proj/old-setup; live=$home/.local/share/opencode
+mkdir -p "$old/data/sub" "$old/cfg" "$old/.claude" "$home/.config/opencode" "$live" "$t/stack"
+py() { python3 -I -c "$@"; }
+# old DB with 2 logins, new DB with 1 of them (same integration+label) and a working one
+mk='import sqlite3,sys
+c=sqlite3.connect(sys.argv[1]); c.execute("create table credential(id text primary key,integration_id text,label text,value text)")
+for r in sys.argv[2:]: i,g,l,v=r.split(","); c.execute("insert into credential values(?,?,?,?)",(i,g,l,v))
+c.commit()'
+py "$mk" "$old/data/opencode.db" a1,google,main,SECRET1 a2,openai,two,SECRET2
+py "$mk" "$live/opencode.db" b1,google,main,KEEPME
+echo '{"model":"x"}' > "$old/.claude/.credentials.json"
+cat > "$old/cfg/opencode.jsonc" <<'J'
+{ // old
+  "model": "OLD", "mcp": {"exa": {"url": "u"}, "mine": {"url": "m"}}, "plugin": ["p1"], }
+J
+cat > "$home/.config/opencode/opencode.jsonc" <<'J'
+{ "model": "NEW", "mcp": {"exa": {"url": "keep"}}, "plugin": ["p0"] }
+J
+printf 'AIDE_HOME="/home/aide"\nPATH_PROJECTS="%s"\nPATH_LOCAL="%s/.local"\n' "$proj" "$home" > "$t/stack/.env"
 cd "$t/stack"
-printf 'AIDE_HOME="/home/aide"\nPATH_LOCAL="%s/home/.local"\n' "$t" > .env
-mkdir -p "$t/home/.local/share/opencode"; : > "$t/home/.local/share/opencode/opencode.db"
-# shellcheck source=/dev/null
 export AIDE_AS_USER=0
+# shellcheck source=/dev/null
 source "$repo/install.sh"
 SOURCE=$repo; load_parts
 OWNER=$(id -un); DRY_RUN=0; STACK=$t/stack
-# answers: merge yes, old stack, old data, every kind default (yes), no extra path
-printf 'yes\n%s\n%s\n' "$t/old" "$t/data" > "$t/in"
-for _ in 1 2 3 4 5 6 7 8 9 10; do echo >> "$t/in"; done
-# read -p prints nothing without a terminal, so log each question
 eval "orig_$(declare -f mig_ask)"
-mig_ask() { printf 'ASK: %s\n' "$1" >> "$t/out"; orig_mig_ask "$@"; }
-migrate_questions < "$t/in" > /dev/null 2>&1 || true
-grep -q "Merge something from another setup" "$t/out" || { echo "FAIL: no merge question"; cat -v "$t/out" | head; exit 1; }
-migrate_copy "$t/home" > "$t/out2" 2>&1 || { cat "$t/out2"; exit 1; }
-s=$t/home/.local/state/aide
-[[ -s $s/aide-merge-handoff.md ]] || { echo FAIL: no handoff; cat "$t/out2"; exit 1; }
-[[ -e $s/merge-staging/old/sessions/opencode.db && -x $s/merge-staging/merge-tools/swap-db.sh ]] || { echo FAIL: staging; exit 1; }
-grep -q "$t/old" "$s/aide-merge-handoff.md" && ! grep -q '@[A-Z_]*@' "$s/aide-merge-handoff.md" || { echo FAIL: placeholders; exit 1; }
-[[ ! -s $t/home/.local/share/opencode/opencode.db ]] || { echo FAIL: live DB touched; exit 1; }
-echo "PASS merge question, staging and handoff"
+mig_ask() { printf 'ASK: %s\n' "$1" >> "$t/asked"; orig_mig_ask "$@"; }
 
-# The default answer (empty line) must ask nothing more, stage nothing, write no handoff.
-rm -rf "$t/home/.local/state"; : > "$t/out"; MIG=no; MIG_ITEMS=()
-printf '\n' | migrate_questions > /dev/null 2>&1
-[[ $MIG == no && ${#MIG_ITEMS[@]} -eq 0 ]] || { echo FAIL: default is not no; exit 1; }
-[[ $(grep -c '^ASK' "$t/out") -eq 1 ]] || { echo "FAIL: no-path asked more than one question"; exit 1; }
-migrate_copy "$t/home" > /dev/null 2>&1
-[[ ! -e $t/home/.local/state ]] || { echo FAIL: no-path wrote files; exit 1; }
-echo "PASS default no: one question, no staging, no handoff"
+# 1. default NO: one question, nothing staged, nothing written
+printf '\n' > "$t/in"; migrate_questions < "$t/in" >/dev/null 2>&1
+[[ $MIG == no && $(grep -c '^ASK' "$t/asked") -eq 1 ]] || { echo "FAIL: no-path asked more than one question"; exit 1; }
+migrate_copy "$home" >/dev/null 2>&1
+[[ ! -e $home/.local/state ]] || { echo "FAIL: no-path wrote files"; exit 1; }
+echo "PASS default no: one question, no staging, no pointer"
+
+# 2. yes: asks for the folder, stages, writes the pointer
+: > "$t/asked"
+printf 'yes\n%s\n' "$old" > "$t/in"; migrate_questions < "$t/in" >/dev/null 2>&1
+grep -q 'Folder with the old data' "$t/asked" && [[ $MIG_SRC == "$old" ]] || { echo "FAIL: folder question"; exit 1; }
+migrate_copy "$home" > "$t/out" 2>&1 || { cat "$t/out"; exit 1; }
+s=$home/.local/state/aide
+grep -q 'aide-core-skill-migrate' "$s/aide-merge-handoff.md" || { echo "FAIL: pointer"; exit 1; }
+[[ $(wc -l < "$s/aide-merge-handoff.md") -le 12 ]] || { echo "FAIL: pointer too long"; exit 1; }
+grep -qx 'Start AIDE, connect one provider with /connect, then tell the assistant: run the migration.' "$t/out" || { echo "FAIL: final line"; exit 1; }
+[[ -e $s/merge-staging/old/data/opencode.db && ! -e $s/merge-staging/old/data/opencode.db-wal && -e $old/data/opencode.db ]] || { echo "FAIL: staging"; exit 1; }
+[[ $(stat -c %a "$s/merge-staging/old/.claude/.credentials.json") == 600 ]] || { echo "FAIL: secret mode"; exit 1; }
+echo "PASS yes: staged read-only copy, 600 on secrets, pointer, final line"
+
+# 3. apply: logins by integration+label, claude login, config add-only
+out=$(python3 -I "$repo/scripts/merge-apply.py" "$home")
+echo "$out" | grep -q 'logins: added 1 (openai)' || { echo "FAIL: logins: $out"; exit 1; }
+v=$(py 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); print(c.execute("select value from credential where id=\"b1\"").fetchone()[0], c.execute("select count(*) from credential").fetchone()[0])' "$live/opencode.db")
+[[ $v == "KEEPME 2" ]] || { echo "FAIL: working login changed or wrong count: $v"; exit 1; }
+[[ -f $home/.claude/.credentials.json && $(stat -c %a "$home/.claude/.credentials.json") == 600 ]] || { echo "FAIL: claude login"; exit 1; }
+py 'import json,sys; c=json.load(open(sys.argv[1])); assert c["model"]=="NEW" and c["mcp"]["exa"]["url"]=="keep" and "mine" in c["mcp"] and c["plugin"]==["p0","p1"], c' "$home/.config/opencode/opencode.jsonc" || { echo "FAIL: config merge"; exit 1; }
+ls "$home"/.config/opencode/opencode.jsonc.bak-* >/dev/null || { echo "FAIL: config backup"; exit 1; }
+out2=$(python3 -I "$repo/scripts/merge-apply.py" "$home")
+echo "$out2" | grep -q 'logins: added 0' && echo "$out2" | grep -q 'nothing missing' || { echo "FAIL: not idempotent: $out2"; exit 1; }
+echo "$out$out2" | grep -q 'SECRET\|KEEPME' && { echo "FAIL: a value was printed"; exit 1; }
+# 4. no live DB yet: rows wait
+rm "$live/opencode.db"
+python3 -I "$repo/scripts/merge-apply.py" "$home" | grep -q 'waiting' || { echo "FAIL: should wait"; exit 1; }
+echo "PASS apply: missing logins added, working kept, config add-only, idempotent, waits without DB"
