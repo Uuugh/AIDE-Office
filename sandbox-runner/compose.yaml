@@ -26,11 +26,7 @@ services:
     # Root without capabilities cannot read or write folders of other users; only that one is given back.
     cap_drop: [ALL]
     cap_add: [DAC_OVERRIDE]
-    # SECURITY: seccomp=unconfined and apparmor=unconfined are required for bubblewrap (bwrap)
-    # to create user namespaces inside the sandbox container. This weakens the container's
-    # own system call filtering and AppArmor isolation, but the sandbox itself still has
-    # cap_drop: [ALL], no-new-privileges, and runs as an unprivileged user (1000:100).
-    security_opt: ["no-new-privileges:true", "seccomp=unconfined", "apparmor=unconfined"]
+    security_opt: ["no-new-privileges:true"]
     mem_limit: 256m
     pids_limit: 128
     restart: ${RESTART:-unless-stopped}

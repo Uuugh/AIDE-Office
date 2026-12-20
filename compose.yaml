@@ -75,7 +75,9 @@ services:
     networks:
       - sandbox
     cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
+    # SECURITY: seccomp=unconfined and apparmor=unconfined allow bwrap to create user namespaces.
+    # Cap drop ALL and no-new-privileges remain; only the sandbox container is affected.
+    security_opt: ["no-new-privileges:true", "seccomp=unconfined", "apparmor=unconfined"]
     mem_limit: ${SANDBOX_MEMORY:-4g}
     cpus: ${SANDBOX_CPUS:-2}
     pids_limit: 512
