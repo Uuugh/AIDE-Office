@@ -325,6 +325,7 @@ row_skipped() {
 # key_note KEY: the box of help shown above the question for KEY, if it has one.
 key_note() {
   case $1 in
+    FLUTTER_REPO) printf '%s* %s\n%s* %s\n' "$indent" "The Flutter SDK is not in the image; it downloads only on first use." "$indent" "The next two questions confirm what to download upon demand." ;;
     OPENCODE_PAIR_BIND) box '' <<'EOF'
 Host address that the phone pairing port listens on:
     127.0.0.1       this computer only (use with a reverse proxy)
@@ -369,7 +370,6 @@ ask_install() {
   if wanted "$key"; then now=yes; fi
   case $key in
     SANDBOX_RUNNER_VERS) printf '%s* %s\n' "$indent" "A sandbox allows the agents to launch a contained environment to test agents, skills, and code" ;;
-    FLUTTER_REPO) printf '%s* %s\n%s* %s\n' "$indent" "The Flutter SDK is not in the image; it downloads only on first use." "$indent" "The next two questions confirm what to download upon demand." ;;
   esac
   # The ":" ends in the same column as the other questions of this group.
   text="Would you like $name installed?" right="[$now]:"
