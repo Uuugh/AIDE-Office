@@ -2,12 +2,14 @@
 """Apply the two things a merge brings before the first session. Idempotent. Never prints values.
 Runs from the container entrypoint BEFORE opencode starts, as the aide user, so no service holds the database.
 Reads:  <state>/aide/merge-staging/old/   (a read-only copy of the user's old data)
-Does:   1. logins: credential rows of the old opencode.db that the live DB lacks (by integration_id + label).
+Does:   1. logins: for each integration_id (mcp_* too) with NO active row in the live DB, one active row of the old
+           opencode.db. An integration that already has an active row is never touched or duplicated.
            Needs the live DB with its credential table; before the first start it does not exist, so
            the rows wait and are applied at the NEXT container start (the service is stopped then).
         2. ~/.claude/.credentials.json from the old copy, only if the new home has none (chmod 600).
-        3. config: opencode.jsonc of the old copy; keys the new file lacks are ADDED (also MCPs, plugins,
-           providers). Nothing is replaced or removed. A backup of the new file is kept when it changes.
+        3. config: opencode.jsonc of the old copy; ONLY missing mcp servers, plugins and providers entries are
+           added. Nothing else (agents, model, experimental, provider, compaction...) and nothing is replaced or
+           removed. A backup of the new file is kept when it changes.
 Usage: merge-apply.py HOME
 Exit 0 always, unless the arguments are wrong."""
 import json
@@ -49,19 +51,27 @@ def loadc(path):
     return json.loads(re.sub(r",(\s*[}\]])", r"\1", "".join(out)))
 
 
-def add_missing(new, old, path=""):
-    """Add what old has and new lacks. Dicts recursively, lists of plain values as a union. Returns the added paths."""
+ALLOWED = ("mcp", "providers")  # dicts: whole entries by name; plugins are lists (see below)
+
+
+def add_missing(new, old):
+    """Add only missing mcp servers, plugins and providers entries. Existing entries are never changed."""
     added = []
-    for k, v in old.items():
-        p = path + "/" + k
-        if k not in new:
-            new[k] = v; added.append(p)
-        elif isinstance(v, dict) and isinstance(new[k], dict):
-            added += add_missing(new[k], v, p)
-        elif isinstance(v, list) and isinstance(new[k], list):
-            for x in v:
-                if x not in new[k]:
-                    new[k].append(x); added.append(p + "[]")
+    for k in ALLOWED:
+        if isinstance(old.get(k), dict):
+            if not isinstance(new.get(k), dict) and k not in new:
+                new[k] = {}
+            if isinstance(new.get(k), dict):
+                for name, v in old[k].items():
+                    if name not in new[k]:
+                        new[k][name] = v; added.append("%s/%s" % (k, name))
+    for k in ("plugin", "plugins"):
+        if isinstance(old.get(k), list):
+            if k not in new: new[k] = []
+            if isinstance(new[k], list):
+                for x in old[k]:
+                    if x not in new[k]:
+                        new[k].append(x); added.append(k + "[]")
     return added
 
 
@@ -77,14 +87,16 @@ def logins(home, stage):
         c = sqlite3.connect("file:" + old + "?mode=ro", uri=True)
         cols = [r[1] for r in d.execute("pragma table_info(credential)")]
         cols = [x for x in cols if x in [r[1] for r in c.execute("pragma table_info(credential)")]]
-        have = {(r[0], r[1]) for r in d.execute("select integration_id, label from credential")}
+        has_active = "active" in cols
+        done = {r[0] for r in d.execute("select integration_id from credential" + (" where active=1" if has_active else ""))}
         added = []
-        for r in c.execute("select %s from credential" % ",".join(cols)):
+        q = "select %s from credential" % ",".join(cols) + (" where active=1" if has_active else "")
+        for r in c.execute(q + " order by integration_id, id"):
             row = dict(zip(cols, r))
-            if (row["integration_id"], row.get("label")) in have: continue
+            if row["integration_id"] in done: continue
             if d.execute("select 1 from credential where id=?", (row["id"],)).fetchone(): continue
             d.execute("insert into credential (%s) values (%s)" % (",".join(cols), ",".join("?" * len(cols))), r)
-            have.add((row["integration_id"], row.get("label"))); added.append(row["integration_id"])
+            done.add(row["integration_id"]); added.append(row["integration_id"])
         d.commit()
         return "logins: added %d (%s)" % (len(added), ", ".join(sorted(set(added))) or "none")
     except sqlite3.Error as e:
@@ -110,9 +122,12 @@ def config(home, stage):
         o = loadc(old)
         if not os.path.exists(new):
             os.makedirs(os.path.dirname(new), exist_ok=True)
-            with open(new, "w") as f: json.dump(o, f, indent=2)
+            n = {}
+            added = add_missing(n, o)
+            if not added: return "config: nothing to add"
+            with open(new, "w") as f: json.dump(n, f, indent=2)
             os.chmod(new, 0o600)
-            return "config: new file made from the old one"
+            return "config: new file with %s" % ", ".join(added)
         n = loadc(new)
         added = add_missing(n, o)
         if not added: return "config: nothing missing"

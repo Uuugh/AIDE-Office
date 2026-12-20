@@ -9,18 +9,21 @@ mkdir -p "$old/data/sub" "$old/cfg" "$old/.claude" "$home/.config/opencode" "$li
 py() { python3 -I -c "$@"; }
 # old DB with 2 logins, new DB with 1 of them (same integration+label) and a working one
 mk='import sqlite3,sys
-c=sqlite3.connect(sys.argv[1]); c.execute("create table credential(id text primary key,integration_id text,label text,value text)")
-for r in sys.argv[2:]: i,g,l,v=r.split(","); c.execute("insert into credential values(?,?,?,?)",(i,g,l,v))
+c=sqlite3.connect(sys.argv[1]); c.execute("create table credential(id text primary key,integration_id text not null,label text,value text,connector_id text,method_id text,active integer not null default 1,time_created integer,time_updated integer)")
+for r in sys.argv[2:]:
+    i,g,l,v,act=r.split(","); c.execute("insert into credential values(?,?,?,?,?,?,?,?,?)",(i,g,l,v,"c","m",int(act),1,1))
 c.commit()'
-py "$mk" "$old/data/opencode.db" a1,google,main,SECRET1 a2,openai,two,SECRET2
-py "$mk" "$live/opencode.db" b1,google,main,KEEPME
+# old: google (live has active one), openai (missing), mcp_exa (missing), claude-agent twice (live has none active), github (live has only inactive)
+py "$mk" "$old/data/opencode.db" a1,google,main,SECRET1,1 a2,openai,two,SECRET2,1 a3,mcp_exa,k,SECRET3,1 a4,claude-agent,x,SECRET4,1 a5,claude-agent,y,SECRET5,1 a6,mistral,z,SECRET6,0
+py "$mk" "$live/opencode.db" b1,google,other-label,KEEPME,1 b2,github,old,GONE,0
 echo '{"model":"x"}' > "$old/.claude/.credentials.json"
 cat > "$old/cfg/opencode.jsonc" <<'J'
 { // old
-  "model": "OLD", "mcp": {"exa": {"url": "u"}, "mine": {"url": "m"}}, "plugin": ["p1"], }
+  "model": "OLD", "agents": {"a": {}}, "experimental": {"x": true}, "provider": {"old": {}}, "compaction": {"c": 1},
+  "providers": {"pnew": {"u": 1}, "pkeep": {"u": 2}}, "mcp": {"exa": {"url": "u"}, "mine": {"url": "m"}}, "plugin": ["p1"], }
 J
 cat > "$home/.config/opencode/opencode.jsonc" <<'J'
-{ "model": "NEW", "mcp": {"exa": {"url": "keep"}}, "plugin": ["p0"] }
+{ "model": "NEW", "providers": {"pkeep": {"u": 9}}, "mcp": {"exa": {"url": "keep"}}, "plugin": ["p0"] }
 J
 printf 'AIDE_HOME="/home/aide"\nPATH_PROJECTS="%s"\nPATH_LOCAL="%s/.local"\n' "$proj" "$home" > "$t/stack/.env"
 cd "$t/stack"
@@ -54,11 +57,15 @@ echo "PASS yes: staged read-only copy, 600 on secrets, pointer, final line"
 
 # 3. apply: logins by integration+label, claude login, config add-only
 out=$(python3 -I "$repo/scripts/merge-apply.py" "$home")
-echo "$out" | grep -q 'logins: added 1 (openai)' || { echo "FAIL: logins: $out"; exit 1; }
-v=$(py 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); print(c.execute("select value from credential where id=\"b1\"").fetchone()[0], c.execute("select count(*) from credential").fetchone()[0])' "$live/opencode.db")
-[[ $v == "KEEPME 2" ]] || { echo "FAIL: working login changed or wrong count: $v"; exit 1; }
+echo "$out" | grep -q 'logins: added 3 (claude-agent, mcp_exa, openai)' || { echo "FAIL: logins: $out"; exit 1; }
+v=$(py 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); q=lambda s: c.execute(s).fetchone()[0]
+print(q("select value from credential where id=\"b1\""), q("select count(*) from credential"), q("select count(*) from credential where integration_id=\"claude-agent\""), q("select count(*) from credential where integration_id=\"google\""), q("select count(*) from credential where integration_id=\"mistral\""))' "$live/opencode.db")
+# KEEPME kept; 2 live + 3 added = 5 rows; one claude-agent row only; google not doubled; inactive old row not copied
+[[ $v == "KEEPME 5 1 1 0" ]] || { echo "FAIL: logins rule: $v"; exit 1; }
 [[ -f $home/.claude/.credentials.json && $(stat -c %a "$home/.claude/.credentials.json") == 600 ]] || { echo "FAIL: claude login"; exit 1; }
-py 'import json,sys; c=json.load(open(sys.argv[1])); assert c["model"]=="NEW" and c["mcp"]["exa"]["url"]=="keep" and "mine" in c["mcp"] and c["plugin"]==["p0","p1"], c' "$home/.config/opencode/opencode.jsonc" || { echo "FAIL: config merge"; exit 1; }
+py 'import json,sys; c=json.load(open(sys.argv[1])); assert c["model"]=="NEW" and c["mcp"]["exa"]["url"]=="keep" and "mine" in c["mcp"] and c["plugin"]==["p0","p1"], c
+assert c["providers"]=={"pkeep":{"u":9},"pnew":{"u":1}}, c
+assert not {"agents","experimental","provider","compaction"} & set(c), c' "$home/.config/opencode/opencode.jsonc" || { echo "FAIL: config merge"; exit 1; }
 ls "$home"/.config/opencode/opencode.jsonc.bak-* >/dev/null || { echo "FAIL: config backup"; exit 1; }
 out2=$(python3 -I "$repo/scripts/merge-apply.py" "$home")
 echo "$out2" | grep -q 'logins: added 0' && echo "$out2" | grep -q 'nothing missing' || { echo "FAIL: not idempotent: $out2"; exit 1; }
