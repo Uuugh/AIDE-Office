@@ -87,8 +87,23 @@ env_set() {
 
 add_alias() {
   local line="alias $1='$2'"
-  grep -qs "^alias $1=" "$BASHRC" && return 0
-  if (( DRY_RUN )); then printf '[dry-run] add to %s: %s\n' "$BASHRC" "$line"; return 0; fi
+  # Already exactly right: nothing to do.
+  grep -qxsF -- "$line" "$BASHRC" && return 0
+  # An older, different alias (for example the old container name) is replaced.
+  local stale=0
+  grep -qs "^alias $1=" "$BASHRC" && stale=1
+  if (( DRY_RUN )); then
+    (( stale )) && printf '[dry-run] replace in %s: %s\n' "$BASHRC" "$line" \
+      || printf '[dry-run] add to %s: %s\n' "$BASHRC" "$line"
+    return 0
+  fi
+  if (( stale )); then
+    if [[ -w $BASHRC ]]; then sed -i "/^alias $1=/d" "$BASHRC"
+    else
+      ensure_sudo "update the aide- commands in $BASHRC"
+      sudo sed -i "/^alias $1=/d" "$BASHRC"
+    fi
+  fi
   if [[ -w $BASHRC ]]; then printf '%s\n' "$line" >> "$BASHRC"
   else
     ensure_sudo "add the aide- commands to $BASHRC"
