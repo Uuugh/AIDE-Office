@@ -5,6 +5,7 @@ include:
   - { path: ./llama.cpp/compose.yaml, project_directory: ., env_file: ./.env }
   - { path: ./whisper/compose.yaml, project_directory: ., env_file: ./.env }
   - { path: ./watchtower/compose.yaml, project_directory: ., env_file: ./.env }
+  - { path: ./sandbox-runner/compose.yaml, project_directory: ., env_file: ./.env }
 
 services:
   aide:
@@ -47,11 +48,6 @@ services:
       - ${PATH_MODELS:-${PATH_HOME:-${PATH_STACK:-.}/aide-office}/models}:${AIDE_HOME:-/home/aide}/models:ro
       # The key of the local llama.cpp server: the entrypoint sets LLAMA_API_KEY from this file.
       - ${PATH_SECRETS:-./.secrets}/llama_api_key:/run/secrets/llama_api_key:ro
-      # Docker socket: sandbox runner needs access to docker daemon
-      - /var/run/docker.sock:/var/run/docker.sock
-      # Stack and sandbox paths for sandbox runner
-      - ${PATH_STACK:-.}:${PATH_STACK:-.}:ro
-      - ${PATH_SANDBOX:-${PATH_HOME:-${PATH_STACK:-.}/aide-office}/sandbox}:/home/aide/sandbox
     labels:
       - com.centurylinklabs.watchtower.enable=true
     restart: ${RESTART:-unless-stopped}

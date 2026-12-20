@@ -3,12 +3,13 @@ services:
 # (docker compose run --rm sandbox) when the file sandbox/run appears. The aide container has NO docker access.
 # The stack folder is mounted read-only at the same path as on the host, because compose sends host paths to the daemon.
 # The sandbox folder is the same host folder as the sandbox service; it is seen at /home/aide/sandbox.
-# Included from compose.yaml; off when SANDBOX_RUNNER_VERS is none.
+# Own small image (debian-slim, docker CLI + compose only), not the aide image. Off when SANDBOX_RUNNER_VERS is none.
   sandbox_runner:
     container_name: aide_sandbox_runner
-    image: ${AIDE_REPO:-ghcr.io/uuugh/aide-office}:${AIDE_VERS:-latest}
+    image: ${SANDBOX_RUNNER_REPO:-ghcr.io/uuugh/aide-sandbox-runner}:${SANDBOX_RUNNER_VERS:-latest}
     user: "0:0"
-    entrypoint: ["/usr/local/bin/aide-sandbox-runner"]
+    labels:
+      - com.centurylinklabs.watchtower.enable=true
     environment:
       TZ: ${TZ:-UTC}
       HOME: /tmp

@@ -81,14 +81,13 @@ ENV PATH="/home/aide/sdks/flutter/bin:/home/aide/sdks/flutter/bin/cache/dart-sdk
 COPY aide-entrypoint.sh /usr/local/bin/aide-entrypoint.sh
 COPY aide-staff-update.sh /usr/local/bin/aide-staff-update
 COPY aide-sandbox-run.sh /usr/local/bin/aide-sandbox-run
-COPY aide-sandbox-runner.sh /usr/local/bin/aide-sandbox-runner
 COPY scripts/db-paths.py /usr/local/bin/aide-db-paths
 COPY scripts/merge-apply.py /usr/local/bin/aide-merge-apply
 # The environment file for the agents, and the OpenCode system config that loads it.
 COPY etc/ /etc/
 # Old alias name: installs made before the rename still call aide-office-update.
 RUN ln -s aide-staff-update /usr/local/bin/aide-office-update
-RUN chmod 755 /usr/local/bin/aide-entrypoint.sh /usr/local/bin/aide-staff-update /usr/local/bin/aide-sandbox-run /usr/local/bin/aide-sandbox-runner /usr/local/bin/aide-db-paths /usr/local/bin/aide-merge-apply \
+RUN chmod 755 /usr/local/bin/aide-entrypoint.sh /usr/local/bin/aide-staff-update /usr/local/bin/aide-sandbox-run /usr/local/bin/aide-db-paths /usr/local/bin/aide-merge-apply \
  && chmod -R a+rX /etc/aide /etc/opencode
 
 WORKDIR /home/aide/staff

@@ -30,19 +30,6 @@ for d in "$AIDE_HOME" "$AIDE_HOME/.config" "$AIDE_HOME/.local" "$AIDE_HOME/.cach
   [ -d "$d" ] && chown aide:users "$d" 2>/dev/null || true
 done
 
-# Docker socket (sandbox): let aide use it. The host's docker group has a gid we cannot know in
-# advance, so make a group with that gid and add aide. gosu reads /etc/group, so group_add would be lost.
-if [ -S /var/run/docker.sock ]; then
-  sock_gid=$(stat -c %g /var/run/docker.sock)
-  if [ "$sock_gid" != 0 ]; then
-    getent group "$sock_gid" >/dev/null || groupadd -g "$sock_gid" dockersock || log "WARN: cannot add group $sock_gid"
-    sock_group=$(getent group "$sock_gid" | cut -d: -f1)
-    usermod -aG "$sock_group" aide || log "WARN: cannot add aide to group $sock_group"
-  else
-    log "WARN: docker socket is owned by root:root; aide cannot use it"
-  fi
-fi
-
 # Writable state: decisions and handoffs. Outside Office and outside every git repo.
 gosu aide mkdir -p "$AIDE_HOME/.local/state/aide" || log "WARN: cannot create .local/state/aide"
 
