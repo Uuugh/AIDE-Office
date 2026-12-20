@@ -8,6 +8,7 @@ LICENSE
 .env
 scripts/*
 !scripts/db-paths.py
+!scripts/merge-apply.py
 .secrets
 install.sh
 llama.cpp
