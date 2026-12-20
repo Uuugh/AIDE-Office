@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Apply the two things a merge brings before the first session. Idempotent. Never prints values.
+"""Apply the things a merge brings before the first session. Idempotent. Never prints values.
 Runs from the container entrypoint BEFORE opencode starts, as the aide user, so no service holds the database.
 Reads:  <state>/aide/merge-staging/old/   (a read-only copy of the user's old data)
 Does:   1. logins: for each integration_id (mcp_* too) with NO active row in the live DB, one active row of the old
@@ -7,7 +7,8 @@ Does:   1. logins: for each integration_id (mcp_* too) with NO active row in the
            Needs the live DB with its credential table; before the first start it does not exist, so
            the rows wait and are applied at the NEXT container start (the service is stopped then).
         2. ~/.claude/.credentials.json from the old copy, only if the new home has none (chmod 600).
-        3. config: opencode.jsonc of the old copy; ONLY missing mcp servers, plugins and providers entries are
+        3. ~/.ssh/id_ed25519 and id_ed25519.pub from the old copy, only if the new home has none (chmod 600/644, checks writability of ~/.ssh first).
+        4. config: opencode.jsonc of the old copy; ONLY missing mcp servers, plugins and providers entries are
            added. Nothing else (agents, model, experimental, provider, compaction...) and nothing is replaced or
            removed. A backup of the new file is kept when it changes.
 Usage: merge-apply.py HOME
@@ -125,6 +126,31 @@ def claude(home, stage):
     return "claude login: copied"
 
 
+def ssh_key(home, stage):
+    ssh_dir = os.path.join(home, ".ssh")
+    if not os.access(ssh_dir, os.W_OK) and os.path.exists(ssh_dir):
+        return "ssh key: not restored because ~/.ssh is read-only"
+    src_priv = find(stage, "id_ed25519")
+    src_pub = find(stage, "id_ed25519.pub")
+    if not src_priv or not src_pub:
+        return "ssh key: none in the old copy"
+    dst_priv = os.path.join(ssh_dir, "id_ed25519")
+    dst_pub = os.path.join(ssh_dir, "id_ed25519.pub")
+    if os.path.exists(dst_priv):
+        return "ssh key: the new home has one, kept"
+    try:
+        os.makedirs(ssh_dir, exist_ok=True)
+        shutil.copyfile(src_priv, dst_priv)
+        os.chmod(dst_priv, 0o600)
+        shutil.copyfile(src_pub, dst_pub)
+        os.chmod(dst_pub, 0o644)
+        return "ssh key: copied"
+    except OSError as e:
+        if not os.access(ssh_dir, os.W_OK):
+            return "ssh key: not restored because ~/.ssh is read-only"
+        return "ssh key: not applied (%s)" % type(e).__name__
+
+
 def config(home, stage):
     old = find(stage, "opencode.jsonc") or find(stage, "opencode.json")
     new = os.path.join(home, ".config/opencode/opencode.jsonc")
@@ -153,5 +179,5 @@ if len(sys.argv) != 2: sys.exit(__doc__)
 home = sys.argv[1]
 stage = os.path.join(home, ".local/state/aide/merge-staging/old")
 if os.path.isdir(stage):
-    for f in (config, claude, logins):
+    for f in (config, claude, ssh_key, logins):
         print(f(home, stage))

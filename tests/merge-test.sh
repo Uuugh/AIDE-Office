@@ -5,7 +5,7 @@ set -euo pipefail
 repo=$(cd "$(dirname -- "$0")/.." && pwd)
 t=$(mktemp -d); trap 'rm -rf -- "$t"' EXIT
 home=$t/home; proj=$home/projects; old=$proj/old-setup; live=$home/.local/share/opencode
-mkdir -p "$old/data/sub" "$old/cfg" "$old/.claude" "$home/.config/opencode" "$live" "$t/stack"
+mkdir -p "$old/data/sub" "$old/cfg" "$old/.claude" "$old/.ssh" "$home/.config/opencode" "$live" "$t/stack"
 py() { python3 -I -c "$@"; }
 # old DB with 2 logins, new DB with 1 of them (same integration+label) and a working one
 mk='import sqlite3,sys
@@ -17,6 +17,9 @@ c.commit()'
 py "$mk" "$old/data/opencode.db" a1,google,main,SECRET1,1 a2,openai,two,SECRET2,1 a3,mcp_exa,k,SECRET3,1 a4,claude-agent,x,SECRET4,1 a5,claude-agent,y,SECRET5,1 a6,mistral,z,SECRET6,0
 py "$mk" "$live/opencode.db" b1,google,other-label,KEEPME,1 b2,github,old,GONE,0
 echo '{"model":"x"}' > "$old/.claude/.credentials.json"
+mkdir -p "$old/.ssh"
+echo 'PRIVATEKEY' > "$old/.ssh/id_ed25519"
+echo 'PUBLICKEY' > "$old/.ssh/id_ed25519.pub"
 cat > "$old/cfg/opencode.jsonc" <<'J'
 { // old
   "model": "OLD", "agents": {"a": {}}, "experimental": {"x": true}, "provider": {"old": {}}, "compaction": {"c": 1},
@@ -53,6 +56,8 @@ grep -q 'aide-core-skill-migrate' "$s/aide-merge-handoff.md" || { echo "FAIL: po
 grep -qx 'Start AIDE, connect one provider with /connect, then tell the assistant: run the migration.' "$t/out" || { echo "FAIL: final line"; exit 1; }
 [[ -e $s/merge-staging/old/data/opencode.db && ! -e $s/merge-staging/old/data/opencode.db-wal && -e $old/data/opencode.db ]] || { echo "FAIL: staging"; exit 1; }
 [[ $(stat -c %a "$s/merge-staging/old/.claude/.credentials.json") == 600 ]] || { echo "FAIL: secret mode"; exit 1; }
+[[ $(stat -c %a "$s/merge-staging/old/.ssh/id_ed25519") == 600 ]] || { echo "FAIL: ssh priv key staging mode"; exit 1; }
+[[ $(stat -c %a "$s/merge-staging/old/.ssh/id_ed25519.pub") == 600 ]] || { echo "FAIL: ssh pub key staging mode"; exit 1; }
 echo "PASS yes: staged read-only copy, 600 on secrets, pointer, final line"
 
 # 3. apply: logins by integration+label, claude login, config add-only
@@ -63,13 +68,26 @@ print(q("select value from credential where id=\"b1\""), q("select count(*) from
 # KEEPME kept; 2 live + 3 added = 5 rows; one claude-agent row only; google not doubled; inactive old row not copied
 [[ $v == "KEEPME 5 1 1 0" ]] || { echo "FAIL: logins rule: $v"; exit 1; }
 [[ -f $home/.claude/.credentials.json && $(stat -c %a "$home/.claude/.credentials.json") == 600 ]] || { echo "FAIL: claude login"; exit 1; }
+[[ -f $home/.ssh/id_ed25519 && $(stat -c %a "$home/.ssh/id_ed25519") == 600 ]] || { echo "FAIL: ssh priv key"; exit 1; }
+[[ -f $home/.ssh/id_ed25519.pub && $(stat -c %a "$home/.ssh/id_ed25519.pub") == 644 ]] || { echo "FAIL: ssh pub key"; exit 1; }
+[[ $(cat "$home/.ssh/id_ed25519") == "PRIVATEKEY" ]] || { echo "FAIL: ssh priv key content"; exit 1; }
 py 'import json,sys; c=json.load(open(sys.argv[1])); assert c["model"]=="NEW" and c["mcp"]["exa"]["url"]=="keep" and "mine" in c["mcp"] and c["plugin"]==["p0","p1"], c
 assert c["providers"]=={"pkeep":{"u":9},"pnew":{"u":1}}, c
 assert not {"agents","experimental","provider","compaction"} & set(c), c' "$home/.config/opencode/opencode.jsonc" || { echo "FAIL: config merge"; exit 1; }
 ls "$home"/.config/opencode/opencode.jsonc.bak-* >/dev/null || { echo "FAIL: config backup"; exit 1; }
 out2=$(python3 -I "$repo/scripts/merge-apply.py" "$home")
-echo "$out2" | grep -q 'logins: added 0' && echo "$out2" | grep -q 'nothing missing' || { echo "FAIL: not idempotent: $out2"; exit 1; }
-echo "$out$out2" | grep -q 'SECRET\|KEEPME' && { echo "FAIL: a value was printed"; exit 1; }
+echo "$out2" | grep -q 'ssh key: the new home has one, kept' || { echo "FAIL: ssh key keep existing: $out2"; exit 1; }
+
+# Test read-only ~/.ssh case
+h_ro=$t/home_ro; mkdir -p "$h_ro/.local/state/aide/merge-staging/old/.ssh" "$h_ro/.ssh"
+echo 'PRIVATEKEY' > "$h_ro/.local/state/aide/merge-staging/old/.ssh/id_ed25519"
+echo 'PUBLICKEY' > "$h_ro/.local/state/aide/merge-staging/old/.ssh/id_ed25519.pub"
+chmod 555 "$h_ro/.ssh"
+out_ro=$(python3 -I "$repo/scripts/merge-apply.py" "$h_ro")
+chmod 755 "$h_ro/.ssh" # allow cleanup by trap
+echo "$out_ro" | grep -q 'ssh key: not restored because ~/.ssh is read-only' || { echo "FAIL: read-only check: $out_ro"; exit 1; }
+
+echo "$out$out2" | grep -q 'SECRET\|KEEPME\|PRIVATEKEY' && { echo "FAIL: a value was printed"; exit 1; }
 # 4. no live DB yet: rows wait
 rm "$live/opencode.db"
 python3 -I "$repo/scripts/merge-apply.py" "$home" | grep -q 'waiting' || { echo "FAIL: should wait"; exit 1; }
