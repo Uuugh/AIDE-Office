@@ -66,6 +66,14 @@ CREATE TABLE IF NOT EXISTS usage_run (
   after_id INTEGER REFERENCES usage_reading(id),
   cost_pct REAL
 );
+CREATE TABLE IF NOT EXISTS list_item (
+  id TEXT PRIMARY KEY,
+  pos INTEGER NOT NULL,
+  text TEXT NOT NULL DEFAULT '',
+  section TEXT NOT NULL DEFAULT '',
+  done INTEGER NOT NULL DEFAULT 0,
+  updated TEXT NOT NULL DEFAULT ''
+);
 CREATE TABLE IF NOT EXISTS usage_estimate (
   type TEXT NOT NULL,
   size TEXT NOT NULL,
@@ -84,7 +92,7 @@ USAGE = """usage: staffdb.py COMMAND ARGS (todo.sh and workflow.sh call it; see 
   decide TASK STEP ok|rejected WHY | status [TASK] | stale | file TASK | dump TASK | under N
   wf-new TOPIC | wf-has TOPIC | wf-rows TOPIC | wf-add TOPIC STEP yes|no EVIDENCE | wf-topics
   reading-add PROVIDER WINDOW PCT_LEFT RESETS_AT SOURCE | run-start TASK MODEL TYPE SIZE BEFORE_READING_ID
-  run-end RUN_ID AFTER_READING_ID | estimate TYPE SIZE MODEL
+  run-end RUN_ID AFTER_READING_ID | estimate TYPE SIZE MODEL | ack TASK
   backup DIR"""
 
 
@@ -101,6 +109,22 @@ def db_path():
     return os.path.join(base, 'staff.db')
 
 
+def migrate(c):
+    """Add the columns that newer versions need to an existing store. Checks first, locks only to change."""
+    def missing(conn):
+        return 'acked_at' not in [r['name'] for r in conn.execute('PRAGMA table_info(task)')]
+    if not missing(c):
+        return
+    c.execute('BEGIN IMMEDIATE')
+    try:
+        if missing(c):
+            c.execute('ALTER TABLE task ADD COLUMN acked_at TEXT')
+        c.execute('COMMIT')
+    except BaseException:
+        c.execute('ROLLBACK')
+        raise
+
+
 def connect(path=None):
     path = path or db_path()
     os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -110,6 +134,7 @@ def connect(path=None):
     c.execute('PRAGMA foreign_keys = ON')
     c.execute('PRAGMA journal_mode = WAL')
     c.executescript(SCHEMA)
+    migrate(c)
     return c
 
 
@@ -484,6 +509,70 @@ def estimate_cmd(c, rtype, size, model):
     return estimate_of(c, rtype, size, model)
 
 
+# ---- dashboard: the state the page shows, and the acknowledgement of a finished task ----
+
+def state(c):
+    """Tasks with a todo workflow (with their steps and ack time) and the usage estimates."""
+    tasks = []
+    for t in c.execute('SELECT * FROM task ORDER BY id').fetchall():
+        steps = steps_of(c, t['id'])
+        if not steps:
+            continue
+        tasks.append({
+            'id': t['id'],
+            'agent': t['agent'],
+            'steps': [{'path': s['path'], 'title': s['title'], 'state': s['state'], 'note': s['note']}
+                      for s in steps],
+            'all_ok': all(s['state'] == 'ok' for s in steps),
+            'acked_at': t['acked_at'] or None,
+        })
+    usage = [{'type': r['type'], 'size': r['size'], 'model': r['model'], 'n': r['n'],
+              'mean_pct': r['mean_pct'], 'low_conf': bool(r['low_conf']), 'updated_at': r['updated_at']}
+             for r in c.execute('SELECT * FROM usage_estimate ORDER BY type, size, model')]
+    return {'generated_at': now(), 'tasks': tasks, 'usage': usage}
+
+
+def ack(c, task):
+    """Acknowledge a finished task once. The row stays in the store; the dashboard hides it."""
+    row = need_task(c, task)
+    steps = steps_of(c, task)
+    if not steps:
+        raise Refuse('task %s has no workflow' % task)
+    if not all(s['state'] == 'ok' for s in steps):
+        raise Refuse('task %s is not complete: every step must be ok' % task)
+    if row['acked_at']:
+        raise Refuse('task %s is already acknowledged at %s' % (task, row['acked_at']))
+    stamp = now()
+    c.execute('UPDATE task SET acked_at = ? WHERE id = ?', (stamp, task))
+    log(c, task, 'dashboard', 'ack', stamp)
+    return [task]
+
+
+# ---- the to-do list order, imported from the list file by import-list.py ----
+
+def list_import(c, items):
+    """Make list_item hold exactly items: (id, text, section, done), in file order.
+    Rows whose values did not change keep their stamp, so a second import changes nothing."""
+    wanted = {}
+    for pos, (iid, text, section, done) in enumerate(items, 1):
+        if iid in wanted:
+            raise Refuse('list item id twice: %s' % iid)
+        wanted[iid] = (pos, text, section, 1 if done else 0)
+    have = {r['id']: r for r in c.execute('SELECT * FROM list_item').fetchall()}
+    gone = [i for i in have if i not in wanted]
+    for i in gone:
+        c.execute('DELETE FROM list_item WHERE id = ?', (i,))
+    stamp, changed = now(), 0
+    for iid, (pos, text, section, done) in wanted.items():
+        old = have.get(iid)
+        if old is not None and (old['pos'], old['text'], old['section'], old['done']) == (pos, text, section, done):
+            continue
+        c.execute('INSERT OR REPLACE INTO list_item (id, pos, text, section, done, updated) '
+                  'VALUES (?, ?, ?, ?, ?, ?)', (iid, pos, text, section, done, stamp))
+        changed += 1
+    return ['list: %d items, %d changed, %d removed' % (len(wanted), changed, len(gone))]
+
+
 # ---- read helpers for todo.py ----
 
 def read_tasks():
@@ -583,6 +672,8 @@ def main(argv):
             out = run(run_end, a[0], a[1])
         elif cmd == 'estimate' and n == 3:
             out = run(estimate_cmd, a[0], a[1], a[2])
+        elif cmd == 'ack' and n == 1:
+            out = run(ack, a[0])
         elif cmd == 'backup' and n == 1:
             out = read(backup, a[0])
         else:

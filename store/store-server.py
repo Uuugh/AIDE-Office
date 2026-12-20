@@ -28,7 +28,7 @@ import staffdb  # noqa: E402
 # Only these reach the store. backup is not here: it writes files outside the store.
 ALLOWED = {'agent', 'assign', 'load', 'report', 'decide', 'status', 'stale', 'file', 'dump',
            'under', 'wf-new', 'wf-has', 'wf-rows', 'wf-add', 'wf-topics',
-           'reading-add', 'run-start', 'run-end', 'estimate'}
+           'reading-add', 'run-start', 'run-end', 'estimate', 'ack'}
 MAX_BODY = 262144
 TASK_OK = re.compile(r'^[A-Za-z0-9._-]{1,120}$')
 

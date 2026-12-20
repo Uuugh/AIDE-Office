@@ -145,6 +145,28 @@ def main(argv):
         out = b.get('stdout', '')
         check('estimate drops the outlier of 5 runs (n=4, mean 10.00)',
               b.get('exit') == 0 and 'n=4' in out and 'mean_pct=10.00' in out and 'low_conf=no' in out, out.strip())
+
+        # ack: only a finished task, once. T1 has an open step, so it is refused.
+        s, b = sc('ack', 'T1')
+        check('ack of an open task is refused', b.get('exit') == 1 and 'not complete' in b.get('stderr', ''),
+              b.get('stderr', '').strip())
+        sc('assign', 'T-ACK', 'aide-manager', 'ack check')
+        s, b = call(base, '/cmd', {'argv': ['load', 'T-ACK'], 'text': '1.1 Only step [gate]\n'})
+        check('load a 1-step workflow for T-ACK', b.get('exit') == 0, b.get('stderr', '').strip())
+        s, b = sc('report', 'T-ACK', '1.1', 'done', 'proof')
+        check('report of the gated step waits for ok', b.get('exit') == 0, b.get('stdout', '').strip())
+        s, b = sc('decide', 'T-ACK', '1.1', 'ok', 'checked')
+        check('decide ok on the step', b.get('exit') == 0, b.get('stderr', '').strip())
+        s, b = sc('ack', 'T-ACK')
+        check('ack after the steps are ok succeeds', b.get('exit') == 0 and 'T-ACK' in b.get('stdout', ''),
+              b.get('stderr', '').strip())
+        s, b = sc('ack', 'T-ACK')
+        check('second ack is refused', b.get('exit') == 1 and 'already acknowledged' in b.get('stderr', ''),
+              b.get('stderr', '').strip())
+        s, b = sc('ack', 'NO-SUCH')
+        check('ack of an unknown task is refused', b.get('exit') == 1)
+        s, b = sc('ack', 'T-ACK', 'extra')
+        check('ack with an extra argument is a usage error (exit 2)', b.get('exit') == 2)
     finally:
         proc.terminate()
         proc.wait(timeout=10)
