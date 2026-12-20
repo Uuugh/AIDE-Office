@@ -49,7 +49,7 @@ services:
       - ${PATH_SDKS:-${PATH_HOME:-${PATH_STACK:-.}/aide-office}/sdks}:${AIDE_HOME:-/home/aide}/sdks
       - ${PATH_SSH:-${PATH_HOME:-${PATH_STACK:-.}/aide-office}/.ssh}:${AIDE_HOME:-/home/aide}/.ssh:ro
       # Models are written by llama.cpp and whisper, not by the agents.
-      - ${PATH_MODELS:-${PATH_HOME:-${PATH_STACK:-.}/aide-office}/models}:${AIDE_HOME:-/home/aide}/models:ro
+      - ${PATH_MODELS:?set PATH_MODELS in .env, for example /mnt/SSD/models}:${AIDE_HOME:-/home/aide}/models:ro
       # The key of the local llama.cpp server: the entrypoint sets LLAMA_API_KEY from this file.
       - ${PATH_SECRETS:-./.secrets}/llama_api_key:/run/secrets/llama_api_key:ro
     labels:

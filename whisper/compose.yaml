@@ -16,4 +16,4 @@ services:
     environment:
       - TZ=${TZ:-UTC}
     volumes:
-      - ${PATH_MODELS:-${PATH_HOME:-${PATH_STACK:-.}/aide-office}/models}:/models
+      - ${PATH_MODELS:?set PATH_MODELS in .env, for example /mnt/SSD/models}:/models

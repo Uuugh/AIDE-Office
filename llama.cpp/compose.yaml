@@ -39,7 +39,7 @@ services:
       # Default UI settings: MCP servers Exa and Context7. Read as env, so no shell quoting applies.
       - 'LLAMA_ARG_UI_CONFIG={"enableMcp":true,"mcpServers":"[{\"id\":\"exa\",\"enabled\":true,\"url\":\"https://mcp.exa.ai/mcp\",\"useProxy\":true},{\"id\":\"context7\",\"enabled\":true,\"url\":\"https://mcp.context7.com/mcp\",\"useProxy\":true}]"}'
     volumes:
-      - ${PATH_MODELS:-${PATH_HOME:-${PATH_STACK:-.}/aide-office}/models}:/models
+      - ${PATH_MODELS:?set PATH_MODELS in .env, for example /mnt/SSD/models}:/models
 
 secrets:
   llama_api_key:
