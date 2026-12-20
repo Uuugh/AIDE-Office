@@ -47,8 +47,16 @@ RUN install -d -m 0755 /etc/apt/keyrings \
 COPY --from=docker-cli /usr/local/bin/docker /usr/local/bin/docker
 COPY --from=compose-bin /docker-compose /usr/local/lib/docker/cli-plugins/docker-compose
 
-# OpenCode, pinned.
-RUN npm install -g "@opencode/cli@${OPENCODE_VERSION}"
+# OpenCode, pinned: ONE self-contained binary from the baseline package (runs on every x64 CPU,
+# including VMs that hide AVX2). No npm, no node_modules, no JS wrapper. The build fails if the
+# download or the unpack fails; the last command proves the binary runs.
+RUN set -e; \
+    tmp="$(mktemp -d)"; \
+    curl -fsSL "https://registry.npmjs.org/@opencode/cli-linux-x64-baseline/-/cli-linux-x64-baseline-${OPENCODE_VERSION}.tgz" -o "$tmp/opencode.tgz"; \
+    tar -xzf "$tmp/opencode.tgz" -C "$tmp"; \
+    install -m 755 "$tmp/package/bin/opencode" /usr/local/bin/opencode; \
+    rm -rf "$tmp"; \
+    opencode --version
 
 
 # Playwright + ONE Chromium. The MCP brings its own playwright-core, which wants its own Chromium build.
@@ -56,7 +64,7 @@ RUN npm install -g "@opencode/cli@${OPENCODE_VERSION}"
 # global CLI and the MCP want the same build, and only the MCP's copy installs the browser.
 RUN npm install -g "playwright@${PLAYWRIGHT_VERSION}" "@playwright/mcp@${PLAYWRIGHT_MCP_VERSION}" \
  && MCP_CORE="$(node -p "require('path').dirname(require.resolve('playwright-core/package.json',{paths:[require('child_process').execSync('npm root -g').toString().trim()+'/@playwright/mcp']}))")" \
- && node "$MCP_CORE/cli.js" install --with-deps chromium \
+ && node "$MCP_CORE/cli.js" install --only-shell --with-deps chromium \
  && echo "Chromium installed for playwright-core $(node -p "require('$MCP_CORE/package.json').version") (global playwright ${PLAYWRIGHT_VERSION}):" && ls /opt/playwright \
  && chmod -R a+rX /opt/playwright
 
