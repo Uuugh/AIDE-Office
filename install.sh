@@ -342,11 +342,6 @@ llama.cpp version. Type one, or none to skip it:
     https://github.com/ggml-org/llama.cpp/pkgs/container/llama.cpp
 EOF
       ;;
-    FLUTTER_VERS) box '' <<'EOF'
-The Flutter SDK is not in the image: it downloads only on first use.
-Type stable, a tag or a branch, or none to turn Flutter off.
-EOF
-      ;;
     GIT_USER_EMAIL) box '' <<'EOF'
 git email "none" is on purpose. A personal address found on this computer
 is never offered, because it would show in every commit.
@@ -374,6 +369,7 @@ ask_install() {
   if wanted "$key"; then now=yes; fi
   case $key in
     SANDBOX_RUNNER_VERS) printf '%s%s\n' "$indent" "Lets the staff launch the sandbox to test things. A small separate container holds the docker socket (host access); aide has none." ;;
+    FLUTTER_VERS) printf '%s%s\n' "$indent" "Flutter is downloaded only when it is first used. Confirm the repo and version to use, if needed." ;;
   esac
   # The ":" ends in the same column as the other questions of this group.
   text="Would you like $name installed?" right="[$now]:"
