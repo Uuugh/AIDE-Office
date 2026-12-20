@@ -30,7 +30,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       nodejs npm python3 python3-pip python3-yaml \
       gosu pandoc ripgrep shellcheck socat unzip xz-utils zip libglu1-mesa \
  && pandoc --version \
- && rm -rf /var/lib/apt/lists/*
+ && rm -rf /var/lib/apt/lists/* /usr/share/doc /usr/share/man /usr/share/info /usr/share/lintian \
+ && find /usr/share/locale -mindepth 1 -maxdepth 1 ! -name 'en*' ! -name 'C' -exec rm -rf {} +
 
 # Claude Code: official apt repo.
 RUN install -d -m 0755 /etc/apt/keyrings \
@@ -40,7 +41,8 @@ RUN install -d -m 0755 /etc/apt/keyrings \
  && apt-get update \
  && if [ -n "$CLAUDE_CODE_VERSION" ]; then apt-get install -y claude-code="${CLAUDE_CODE_VERSION}"; \
     else apt-get install -y claude-code; fi \
- && rm -rf /var/lib/apt/lists/*
+ && rm -rf /var/lib/apt/lists/* /usr/share/doc /usr/share/man /usr/share/info /usr/share/lintian \
+ && find /usr/share/locale -mindepth 1 -maxdepth 1 ! -name 'en*' ! -name 'C' -exec rm -rf {} +
 
 # Docker CLI and compose plugin: static binaries only, NO daemon, NO socket.
 # For "docker compose config" and install.sh --dry-run checks. Do not set DOCKER_HOST.
