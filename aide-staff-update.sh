@@ -10,12 +10,6 @@
 set -eu
 
 STAFF=${AIDE_HOME:-/home/aide}/staff
-# An older compose.yaml still mounts the staff at /home/aide/office: use that path then.
-OLD=${AIDE_HOME:-/home/aide}/office
-if [ ! -d "$STAFF/.git" ] && { [ -d "$OLD/.git" ] || grep -qs " $OLD " /proc/self/mountinfo; }; then
-  printf 'aide-staff-update: staff is mounted at %s (old layout); using it, nothing moved\n' "$OLD" >&2
-  STAFF=$OLD
-fi
 REPO=${STAFF_REPO:-https://github.com/Uuugh/AIDE-Staff}
 VER=${STAFF_VERS:-latest}
 

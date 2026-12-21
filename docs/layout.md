@@ -9,7 +9,7 @@ The memory file for how aide is laid out. Decided with the user on 2026-12-16.
 | Projects | the code | git |
 
 ## Rules
-- **Staff** is the installed AIDE-Staff at `/home/aide/staff` (an older install may still mount it at `/home/aide/office`; the update script then uses that path). Root owns it, so `aide` can read the rules and cannot edit them. Root updates it when the container starts (`aide-staff-update`: `git pull --ff-only` for `latest`, a pinned checkout otherwise). `STAFF_REPO` and `STAFF_VERS` choose the staff.
+- **Staff** is the installed AIDE-Staff at `/home/aide/staff`. Root owns it, so `aide` can read the rules and cannot edit them. Root updates it when the container starts (`aide-staff-update`: `git pull --ff-only` for `latest`, a pinned checkout otherwise). `STAFF_REPO` and `STAFF_VERS` choose the staff.
 - **Entrypoint:** the Debian image starts as root, pulls the staff, then drops to `aide` with `gosu`. Every session starts in `staff`. The same staff serves all projects.
 - **Projects** are at `/home/aide/projects/NAME` and hold code only. No agent files are in them. The agents edit them by path.
 - **Editing the staff:** edit the source clone at `projects/AIDE-Staff`, merge fast-forward only, push. `staff` picks the change up when the user runs `aide-staff-update`.

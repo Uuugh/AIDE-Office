@@ -520,16 +520,6 @@ folders_step() {
     printf '  Using your existing AIDE folder %s (PATH_HOME).\n' "$data"
     env_set PATH_HOME "$data"
   fi
-  # An older install has an office folder (or PATH_OFFICE) and no staff folder: it stays in use.
-  if [[ -z $(env_get PATH_STAFF) ]]; then
-    local old
-    old=$(env_get PATH_OFFICE)
-    [[ -n $old || ( -d $data/office && ! -e $data/staff ) ]] && {
-      old=${old:-$data/office}
-      printf '  Using your existing staff folder %s (PATH_STAFF). Nothing is moved.\n' "$old"
-      env_set PATH_STAFF "$old"
-    }
-  fi
   SECRETS_BEFORE=${SECRETS_BEFORE:-$(env_get PATH_SECRETS)}
   SECRETS_BEFORE=${SECRETS_BEFORE:-./.secrets}
   KEY_DIR=${KEY_DIR:-$(ssh_folder)}

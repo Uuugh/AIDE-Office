@@ -44,7 +44,7 @@ services:
       - ${PATH_CONFIG:-${PATH_HOME:-${PATH_STACK:-.}/aide-office}/.config}:${AIDE_HOME:-/home/aide}/.config
       - ${PATH_LOCAL:-${PATH_HOME:-${PATH_STACK:-.}/aide-office}/.local}:${AIDE_HOME:-/home/aide}/.local
       - ${PATH_CACHE:-${PATH_HOME:-${PATH_STACK:-.}/aide-office}/.cache}:${AIDE_HOME:-/home/aide}/.cache
-      - ${PATH_STAFF:-${PATH_OFFICE:-${PATH_HOME:-${PATH_STACK:-.}/aide-office}/staff}}:${AIDE_HOME:-/home/aide}/staff
+      - ${PATH_STAFF:-${PATH_HOME:-${PATH_STACK:-.}/aide-office}/staff}:${AIDE_HOME:-/home/aide}/staff
       - ${PATH_PROJECTS:-${PATH_HOME:-${PATH_STACK:-.}/aide-office}/projects}:${AIDE_HOME:-/home/aide}/projects
       - ${PATH_SDKS:-${PATH_HOME:-${PATH_STACK:-.}/aide-office}/sdks}:${AIDE_HOME:-/home/aide}/sdks
       - ${PATH_SSH:-${PATH_HOME:-${PATH_STACK:-.}/aide-office}/.ssh}:${AIDE_HOME:-/home/aide}/.ssh:ro
@@ -74,7 +74,7 @@ services:
       - sandbox_api_key
     volumes:
       - ${PATH_SANDBOX:-${PATH_HOME:-${PATH_STACK:-.}/aide-office}/sandbox}:/home/aide/sandbox
-      - ${PATH_STAFF:-${PATH_OFFICE:-${PATH_HOME:-${PATH_STACK:-.}/aide-office}/staff}}:/home/aide/staff:ro
+      - ${PATH_STAFF:-${PATH_HOME:-${PATH_STACK:-.}/aide-office}/staff}:/home/aide/staff:ro
       - ${PATH_SECRETS:-./.secrets}/sandbox_auth:/home/aide/.sandbox-auth
     networks:
       - sandbox
