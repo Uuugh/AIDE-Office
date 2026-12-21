@@ -679,6 +679,31 @@ own_parents() {
   done
 }
 
+# own_home DATA [RO...]: the AIDE home folder and everything in it belong to OWNER, except the
+# RO paths (staff, models, .ssh), which keep the owner and mode they were given. Root-created
+# paths that agents need are changed inside too.
+own_home() {
+  local data=$1 p ro known
+  local -a ro_paths
+  shift
+  ro_paths=("$@")
+  act chown "$data" "$OWNER"
+  as_root chown "$OWNER" "$data"
+  while IFS= read -r -d '' p; do
+    for ro in "${ro_paths[@]}"; do
+      [[ -n $ro && $p == "$ro" ]] && continue 2
+    done
+    act chown "$p" "$OWNER"
+    as_root chown "$OWNER" "$p"
+  done < <(find "$data" -mindepth 1 -maxdepth 1 -print0)
+  for known in .local/state/opencode/locks .npm .cache/opencode/npm .cache/bun .pub-cache \
+    .config/opencode .bash_history sandbox; do
+    [[ -e $data/$known ]] || continue
+    act chown "$data/$known" "$OWNER"
+    as_root chown -R "$OWNER" "$data/$known"
+  done
+}
+
 # mig_copy SRC DST [NAME...]: copy what is inside SRC into DST, leave out NAME, never overwrite.
 # Old containers wrote as root, so this may need sudo.
 mig_copy() {
@@ -976,7 +1001,6 @@ main() {
   set_includes
   echo "Creating folders"
   local key sub dir
-  local -a dirs=()
   if (( ${AIDE_AS_USER:-$EUID} != 0 )); then
     box '' <<'EOF'
 The remaining items need root (sudo) to create:
@@ -1004,16 +1028,12 @@ EOF
       as_root chown root:root "$dir"
       continue
     fi
-    dirs+=("$dir")
     if [[ $key == SSH ]]; then act creating "$dir" "mode 700"; else act creating "$dir"; fi
     run mkdir -p -- "$dir"
     if [[ $key == SSH ]]; then run chmod 700 "$dir" 2>/dev/null || as_root chmod 700 "$dir"; fi
   done
   if (( $(id -u) != 1000 )); then
-    for dir in "${dirs[@]}" "$data"; do
-      act chown "$dir" "$OWNER"
-      as_root chown "$OWNER" "$dir"
-    done
+    own_home "$data" "$(env_get PATH_STAFF)" "$(env_get PATH_MODELS)" "$(env_get PATH_SSH)"
   fi
   if wanted LLAMA_VERS; then
     dir=$(env_get PATH_MODELS)

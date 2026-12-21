@@ -157,9 +157,90 @@ real_run() {
   else fail "second run: .env is byte-identical" "the file changed"; fi
 }
 
+# Ownership: own_home in install.sh, run by bash on a fixture home. Read-write paths go to the
+# owner; the read-only staff, models and .ssh folders do not.
+rw_top='projects sdks .config .local .cache .npm .pub-cache sandbox .bash_history .gitconfig'
+rw_known='.local/state/opencode/locks .npm .cache/opencode/npm .cache/bun .pub-cache .config/opencode .bash_history sandbox'
+ro_top='staff models .ssh'
+# The $ are for the bash that runs own_home, not for this shell: the arguments are $1 (repo), $2 (home).
+# shellcheck disable=SC2016
+own_cmd='. "$1/scripts/common.sh"; . "$1/install.sh"; own_home "$2" "$2/staff" "$2/models" "$2/.ssh"'
+
+# make_home DIR: an AIDE home with the read-write and read-only folders, and nested files.
+make_home() {
+  mkdir -p -- "$1"
+  for p in projects sdks .config/opencode .local/state/opencode/locks .cache/opencode/npm \
+    .cache/bun .npm .pub-cache sandbox staff models .ssh; do
+    mkdir -p -- "$1/$p"
+  done
+  : > "$1/.config/opencode/opencode.json"
+  : > "$1/.bash_history"
+  : > "$1/.gitconfig"
+}
+
+ownership_stub() {
+  oh=$t/own/home
+  ownbin=$t/ownbin
+  mkdir -p -- "$ownbin"
+  # shellcheck disable=SC2016 # the stub's $* and $CHOWN_LOG expand when it runs, not here
+  printf '%s\n' '#!/bin/sh' 'printf "%s\n" "$*" >> "$CHOWN_LOG"' > "$ownbin/chown"
+  chmod 700 "$ownbin/chown"
+  make_home "$oh"
+  : > "$t/own-chown.log"
+  rc=0
+  env -i PATH="$ownbin:/usr/bin:/bin" LANG=C CHOWN_LOG="$t/own-chown.log" AIDE_AS_USER=0 \
+    bash -c "$own_cmd" own "$repo" "$oh" >"$t/own.log" 2>&1 || rc=$?
+  if [ "$rc" -eq 0 ]; then ok "ownership: own_home exits 0"
+  else fail "ownership: own_home exits 0" "exit $rc: $(tail -n 1 "$t/own.log")"; fi
+
+  missing=''
+  grep -qxF "1000:100 $oh" "$t/own-chown.log" || missing="$missing (home)"
+  for p in $rw_top; do
+    grep -qxF "1000:100 $oh/$p" "$t/own-chown.log" || missing="$missing $p"
+  done
+  for p in $rw_known; do
+    grep -qxF -- "-R 1000:100 $oh/$p" "$t/own-chown.log" || missing="$missing $p(recursive)"
+  done
+  if [ -z "$missing" ]; then ok "ownership: every read-write path is changed to the owner"
+  else fail "ownership: every read-write path is changed to the owner" "not changed:$missing"; fi
+
+  bad=''
+  for p in $ro_top; do
+    grep -qF -- " $oh/$p" "$t/own-chown.log" && bad="$bad $p"
+  done
+  if [ -z "$bad" ]; then ok "ownership: staff, models and .ssh are not changed"
+  else fail "ownership: staff, models and .ssh are not changed" "changed:$bad"; fi
+}
+
+# Real ownership, as root only: the folders are made root-owned, then own_home must change them.
+ownership_real() {
+  rh=$t/own-root/home
+  make_home "$rh"
+  rc=0
+  env -i PATH=/usr/bin:/bin LANG=C bash -c "$own_cmd" own "$repo" "$rh" >"$t/own-root.log" 2>&1 || rc=$?
+  if [ "$rc" -eq 0 ]; then ok "real ownership: own_home exits 0"
+  else fail "real ownership: own_home exits 0" "exit $rc: $(tail -n 1 "$t/own-root.log")"; fi
+
+  bad=''
+  for p in . $rw_top .config/opencode/opencode.json .cache/bun; do
+    [ "$(stat -c %u "$rh/$p")" = 1000 ] || bad="$bad $p"
+  done
+  if [ -z "$bad" ]; then ok "real ownership: every read-write path is owned by the owner"
+  else fail "real ownership: every read-write path is owned by the owner" "not owned:$bad"; fi
+
+  bad=''
+  for p in $ro_top; do
+    [ "$(stat -c %u "$rh/$p")" = 0 ] || bad="$bad $p"
+  done
+  if [ -z "$bad" ]; then ok "real ownership: staff, models and .ssh are not owned by the owner"
+  else fail "real ownership: staff, models and .ssh are not owned by the owner" "owned by the owner:$bad"; fi
+}
+
 dry_run
+ownership_stub
 
 if [ "$(id -u)" -eq 0 ]; then
+  ownership_real
   real_run
 else
   if command -v sudo >/dev/null 2>&1; then sudo_state=present; else sudo_state='not installed'; fi
@@ -172,6 +253,9 @@ else
   skip "second run exits 0" "$why; it runs after the real run"
   skip "second run: no new folder" "$why; it runs after the real run"
   skip "second run: .env is byte-identical" "$why; it runs after the real run"
+  skip "real ownership: every read-write path is owned by the owner" "$why; it changes owners"
+  skip "real ownership: staff, models and .ssh are not owned by the owner" "$why; it changes owners"
+  skip "real ownership: own_home exits 0" "$why; it changes owners"
 fi
 
 printf 'summary: %s ok, %s FAIL, %s skipped\n' "$oks" "$fails" "$skips"
