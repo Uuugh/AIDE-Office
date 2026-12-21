@@ -86,6 +86,19 @@ cd "$BOX"
 rm -rf -- "$BOX/out"
 mkdir -p "$BOX/out"
 cp -- "$log" "$BOX/out/result.log"
+# The model calls of this run, so the office can count them against its daily limits.
+# This container is new, so its database holds only this run.
+python3 -I - "${XDG_DATA_HOME:-$AIDE_HOME/.local/share}/opencode/opencode.db" > "$BOX/out/usage.tsv" 2>/dev/null <<'PY' || rm -f -- "$BOX/out/usage.tsv"
+import collections, json, sqlite3, sys
+c = sqlite3.connect('file:%s?mode=ro' % sys.argv[1], uri=True)
+n = collections.Counter()
+for (data,) in c.execute("SELECT data FROM session_message WHERE type = 'assistant'"):
+    model = (json.loads(data).get('model') or {}).get('id')
+    if model:
+        n[model] += 1
+for model, count in sorted(n.items()):
+    print(model, count)
+PY
 # If status is non-zero, or the log has "RESULT: FAIL", or the log lacks "RESULT: PASS", status becomes 1.
 if [ "$status" -eq 0 ]; then
   if grep -q '^RESULT: FAIL$' "$log" || ! grep -q '^RESULT: PASS$' "$log"; then
