@@ -1016,11 +1016,8 @@ EOF
     # Local models are only for llama.cpp or whisper. Without them there is no models folder.
     if [[ $key == MODELS ]] && ! wanted LLAMA_VERS && ! wanted WHISPER_VERS; then continue; fi
     dir=$(env_get "PATH_$key")
-    # The folder is created only from a path that is written in .env. The default is written there first.
-    if [[ -z $dir ]]; then
-      if [[ $key == MODELS ]]; then echo "Not creating models: set PATH_MODELS in .env"; continue; fi
-      env_set "PATH_$key" "$data/$sub"; dir="$data/$sub"
-    fi
+    # Never create a folder from a default: the path must be set in .env, or the folder is skipped.
+    if [[ -z $dir ]]; then echo "Not creating $sub: PATH_$key is not set in .env"; continue; fi
     if [[ $key == STAFF ]]; then
       # The staff folder is root-owned, so the agents cannot edit their own rules.
       act creating "$dir" "root-owned, read-only for agents"
