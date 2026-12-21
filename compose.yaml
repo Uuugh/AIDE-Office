@@ -48,7 +48,7 @@ services:
       - ${PATH_PROJECTS:-${PATH_HOME:-${PATH_STACK:-.}/aide-office}/projects}:${AIDE_HOME:-/home/aide}/projects
       - ${PATH_SDKS:-${PATH_HOME:-${PATH_STACK:-.}/aide-office}/sdks}:${AIDE_HOME:-/home/aide}/sdks
       - ${PATH_SSH:-${PATH_HOME:-${PATH_STACK:-.}/aide-office}/.ssh}:${AIDE_HOME:-/home/aide}/.ssh:ro
-      - ${PATH_BACKUPS:-${PATH_HOME:-${PATH_STACK:-.}/aide-office}/.backups}:${AIDE_HOME:-/home/aide}/backups
+      - ${PATH_BACKUPS:-${PATH_HOME:-${PATH_STACK:-.}/aide-office}/.backups}:${AIDE_HOME:-/home/aide}/.backups
       # Models are written by llama.cpp and whisper, not by the agents.
       - ${PATH_MODELS:?set PATH_MODELS in .env, for example /mnt/SSD/models}:${AIDE_HOME:-/home/aide}/models:ro
       # The key of the local llama.cpp server: the entrypoint sets LLAMA_API_KEY from this file.
