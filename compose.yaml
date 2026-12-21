@@ -3,7 +3,7 @@
 # Optional containers, one folder each. install.sh puts a # in front of the line of a part you do not install.
 include:
   - { path: ./llama.cpp/compose.yaml, project_directory: ., env_file: ./.env }
-  - { path: ./whisper/compose.yaml, project_directory: ., env_file: ./.env }
+#  - { path: ./whisper/compose.yaml, project_directory: ., env_file: ./.env }
   - { path: ./watchtower/compose.yaml, project_directory: ., env_file: ./.env }
   - { path: ./sandbox-runner/compose.yaml, project_directory: ., env_file: ./.env }
 
