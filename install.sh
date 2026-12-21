@@ -515,11 +515,6 @@ folders_step() {
   dir=${ANSWER%/}
   use_stack "$dir"
   data=$(home_folder)
-  # An older install keeps its folder: write it down, so compose.yaml uses it too.
-  if [[ -z $(env_get PATH_HOME) && $data == "$STACK/aide" ]]; then
-    printf '  Using your existing AIDE folder %s (PATH_HOME).\n' "$data"
-    env_set PATH_HOME "$data"
-  fi
   SECRETS_BEFORE=${SECRETS_BEFORE:-$(env_get PATH_SECRETS)}
   SECRETS_BEFORE=${SECRETS_BEFORE:-./.secrets}
   KEY_DIR=${KEY_DIR:-$(ssh_folder)}
@@ -818,8 +813,7 @@ MENU
 # The stack folder of an earlier install: its container, this folder, or a search under home.
 find_stack() {
   local dir f
-  # The container is aide-office now; an install from before the rename is still called aide.
-  for c in aide-office aide; do
+  for c in aide-office; do
     dir=$(docker inspect "$c" --format '{{ index .Config.Labels "com.docker.compose.project.working_dir" }}' 2>/dev/null || true)
     if [[ -n $dir && -f $dir/.env ]]; then printf '%s' "$dir"; return 0; fi
   done
@@ -832,11 +826,9 @@ find_stack() {
 }
 
 # The AIDE home folder on this computer: PATH_HOME, or PATH_STACK/aide-office.
-# An older install used PATH_STACK/aide with no PATH_HOME: that folder stays in use.
 home_folder() {
   local dir
   dir=$(env_get PATH_HOME)
-  [[ -n $dir ]] || { [[ -d $STACK/aide && ! -e $STACK/aide-office ]] && dir=$STACK/aide; }
   [[ -n $dir ]] || dir=$STACK/aide-office
   printf '%s' "$dir"
 }
