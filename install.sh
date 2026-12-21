@@ -490,7 +490,8 @@ BIND_ROWS=()
 make_bind_rows() {
   BIND_ROWS=('PATH_CONFIG|$PATH_HOME/.config|settings' 'PATH_LOCAL|$PATH_HOME/.local|sessions and logs'
     'PATH_CACHE|$PATH_HOME/.cache|cache' 'PATH_SECRETS|./.secrets|password files' 'PATH_SSH|$PATH_HOME/.ssh|SSH key'
-    'PATH_BACKUPS|$PATH_HOME/.backups|backup copies'    'PATH_STAFF|$PATH_HOME/staff|agents and skills' 'PATH_PROJECTS|$PATH_HOME/projects|your code'
+    'PATH_BACKUPS|$PATH_HOME/.backups|backup copies'
+    'PATH_STAFF|$PATH_HOME/staff|agents and skills' 'PATH_PROJECTS|$PATH_HOME/projects|your code'
     'PATH_SANDBOX|$PATH_HOME/sandbox|sandbox jobs' 'PATH_SDKS|$PATH_HOME/sdks|SDKs')
   if [[ ${1:-} == all ]] || wanted LLAMA_VERS || wanted WHISPER_VERS; then BIND_ROWS+=('PATH_MODELS|$PATH_HOME/models|local models'); fi
 }
