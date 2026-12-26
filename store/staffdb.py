@@ -92,7 +92,7 @@ USAGE = """usage: staffdb.py COMMAND ARGS (todo.sh and workflow.sh call it; see 
   decide TASK STEP ok|rejected WHY | status [TASK] | stale | file TASK | dump TASK | under N
   wf-new TOPIC | wf-has TOPIC | wf-rows TOPIC | wf-add TOPIC STEP yes|no EVIDENCE | wf-topics
   reading-add PROVIDER WINDOW PCT_LEFT RESETS_AT SOURCE | run-start TASK MODEL TYPE SIZE BEFORE_READING_ID
-  run-end RUN_ID AFTER_READING_ID | estimate TYPE SIZE MODEL | ack TASK
+  run-end RUN_ID AFTER_READING_ID | estimate TYPE SIZE MODEL
   backup DIR"""
 
 
@@ -509,45 +509,6 @@ def estimate_cmd(c, rtype, size, model):
     return estimate_of(c, rtype, size, model)
 
 
-# ---- dashboard: the state the page shows, and the acknowledgement of a finished task ----
-
-def state(c):
-    """Tasks with a todo workflow (with their steps and ack time) and the usage estimates."""
-    tasks = []
-    for t in c.execute('SELECT * FROM task ORDER BY id').fetchall():
-        steps = steps_of(c, t['id'])
-        if not steps:
-            continue
-        tasks.append({
-            'id': t['id'],
-            'agent': t['agent'],
-            'steps': [{'path': s['path'], 'title': s['title'], 'state': s['state'], 'note': s['note']}
-                      for s in steps],
-            'all_ok': all(s['state'] == 'ok' for s in steps),
-            'acked_at': t['acked_at'] or None,
-        })
-    usage = [{'type': r['type'], 'size': r['size'], 'model': r['model'], 'n': r['n'],
-              'mean_pct': r['mean_pct'], 'low_conf': bool(r['low_conf']), 'updated_at': r['updated_at']}
-             for r in c.execute('SELECT * FROM usage_estimate ORDER BY type, size, model')]
-    return {'generated_at': now(), 'tasks': tasks, 'usage': usage}
-
-
-def ack(c, task):
-    """Acknowledge a finished task once. The row stays in the store; the dashboard hides it."""
-    row = need_task(c, task)
-    steps = steps_of(c, task)
-    if not steps:
-        raise Refuse('task %s has no workflow' % task)
-    if not all(s['state'] == 'ok' for s in steps):
-        raise Refuse('task %s is not complete: every step must be ok' % task)
-    if row['acked_at']:
-        raise Refuse('task %s is already acknowledged at %s' % (task, row['acked_at']))
-    stamp = now()
-    c.execute('UPDATE task SET acked_at = ? WHERE id = ?', (stamp, task))
-    log(c, task, 'dashboard', 'ack', stamp)
-    return [task]
-
-
 # ---- the to-do list order, imported from the list file by import-list.py ----
 
 def list_import(c, items):
@@ -672,8 +633,6 @@ def main(argv):
             out = run(run_end, a[0], a[1])
         elif cmd == 'estimate' and n == 3:
             out = run(estimate_cmd, a[0], a[1], a[2])
-        elif cmd == 'ack' and n == 1:
-            out = run(ack, a[0])
         elif cmd == 'backup' and n == 1:
             out = read(backup, a[0])
         else:
