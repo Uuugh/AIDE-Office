@@ -61,13 +61,15 @@ Containers
 | Command | What it does |
 |---|---|
 | `aide-cli` | OpenCode in the terminal |
-| `aide-staff-update` | gets the latest agents and skills |
+| `aide-staff-update` | gets the latest agents and skills (only these) |
+| `aide-office-update` | host alias: downloads the newest `install.sh` into the stack folder and runs it again. Your `.env` values are kept and the old `compose.yaml` is saved as `compose.yaml.bak`. Inside the container this name is only a link to `aide-staff-update` |
 | `aide-sandbox` | runs one job in a throwaway AIDE |
 | `aide-sandbox login` | signs the sandbox in to ChatGPT again |
 
 ## Update
 ```sh
 aide-staff-update                                 # Staff (alias from the install step; updates staff/)
+aide-office-update                                # AIDE-Office itself (host alias): re-runs the newest installer in the stack folder; keeps .env values, saves the old compose.yaml as compose.yaml.bak
 docker compose exec -u aide aide flutter upgrade  # Flutter (stable channel only)
 ```
 

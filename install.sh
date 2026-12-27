@@ -35,7 +35,9 @@ Usage: bash install.sh [options]
 
 It shows the .env settings section by section, and asks about a section only if
 you want to change it. Then the web password.
-Run it again any time to change one of them.
+Run it again any time to change one of them. The host alias aide-office-update
+does this from the stack folder: it downloads the newest install.sh and runs it;
+.env values are kept, the old compose.yaml is saved as compose.yaml.bak.
 Exit: 0 ok, 1 runtime problem, 2 usage error.
 EOF
 }
@@ -1013,7 +1015,8 @@ EOF
     if [[ $key == SSH ]]; then run chmod 700 "$dir" 2>/dev/null || as_root chmod 700 "$dir"; fi
   done
   if (( $(id -u) != 1000 )); then
-    own_home "$data" "$(env_get PATH_STAFF)" "$(env_get PATH_MODELS)" "$(env_get PATH_SSH)"
+    # Staff and models keep their owner even when PATH_STAFF or PATH_MODELS is unset: pass the default path.
+    own_home "$data" "$(dest STAFF "$data" staff)" "$(dest MODELS "$data" models)" "$(env_get PATH_SSH)"
   fi
   if wanted LLAMA_VERS; then
     dir=$(env_get PATH_MODELS)
@@ -1032,7 +1035,7 @@ EOF
   migrate_copy "$data"
 
   echo "Adding shortcuts"
-  act adding "aide-cli, aide-staff-update, aide-sandbox" "to $BASHRC"
+  act adding "aide-cli, aide-staff-update, aide-office-update, aide-sandbox" "to $BASHRC"
   if grep -qs '^alias aide-move-staff=' "$BASHRC"; then
     act removing "the old alias aide-move-staff" "its script is gone"
     SUDO_WHY="remove the old alias from $BASHRC"
@@ -1042,6 +1045,15 @@ EOF
   add_alias aide-cli "docker exec -it -u aide aide-office opencode"
   add_alias aide-staff-update "docker exec -u root aide-office aide-staff-update"
   add_alias aide-sandbox "docker compose -f $PWD/compose.yaml run --rm sandbox"
+  # Runs on the host, in the stack folder, in a subshell so the user's own folder does not change.
+  # %q quotes a path with a space; the alias is single-quoted, so a path with a single quote is left out.
+  local stack_q
+  stack_q=$(printf '%q' "$PWD")
+  if [[ $PWD == *\'* ]]; then
+    act skipping "aide-office-update" "the stack path has a single quote"
+  else
+    add_alias aide-office-update "(cd $stack_q && curl -fsSLO $RAW/install.sh && bash install.sh)"
+  fi
 
   if (( START )); then
     echo "Starting AIDE"
@@ -1067,9 +1079,10 @@ EOF
   printf 'To load the bashrc aliases created during installation either open a new shell or run:\n  source %s\n' "$BASHRC"
   cat <<'LIST'
 Aliases:
-  aide-cli           OpenCode in the terminal
-  aide-staff-update  update the agents and skills
-  aide-sandbox       try code you do not trust
+  aide-cli            OpenCode in the terminal
+  aide-staff-update   update the agents and skills
+  aide-office-update  update this install (runs the installer again)
+  aide-sandbox        try code you do not trust
 LIST
   finish_menu "$SELF"
 }

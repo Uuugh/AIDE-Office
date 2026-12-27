@@ -44,7 +44,7 @@ run_installer() {
   shift
   env -i PATH="$bin:/usr/bin:/bin" LANG=C HOME="$home" TMPDIR="$tmp" \
     AIDE_BASHRC="$bashrc" AIDE_GPU="$t/no-gpu" DOCKER_LOG="$docker_log" \
-    bash "$repo/install.sh" --base "$stack" --source "$repo" --no-start "$@" \
+    bash "$repo/install.sh" --base "${base:-$stack}" --source "$repo" --no-start "$@" \
     </dev/null >"$_log" 2>&1
 }
 
@@ -236,8 +236,89 @@ ownership_real() {
   else fail "real ownership: staff, models and .ssh are not owned by the owner" "owned by the owner:$bad"; fi
 }
 
+# The alias aide-office-update: its line in the dry run, then run for real on a stack folder
+# with a space in its name. A fake curl stands in for the download.
+alias_test() {
+  echo "== aide-office-update alias"
+  base="$t/stack with space"
+  mkdir -p -- "$base"
+  cp -- "$repo/compose.yaml" "$base/compose.yaml"
+  sed 's/^PATH_/# PATH_/' "$repo/.env" > "$base/.env"
+  rc=0
+  run_installer "$t/alias.log" --dry-run || rc=$?
+  base=''
+  if [ "$rc" -eq 0 ]; then ok "alias: dry run with a space in the stack path exits 0"
+  else fail "alias: dry run with a space in the stack path exits 0" "exit $rc: $(tail -n 1 "$t/alias.log")"; fi
+  if grep -q '^  adding .*aide-office-update' "$t/alias.log"; then ok "alias: the shortcut line names aide-office-update"
+  else fail "alias: the shortcut line names aide-office-update" "no such line"; fi
+  if grep -q '^  aide-office-update  ' "$t/alias.log"; then ok "alias: the Aliases list names aide-office-update"
+  else fail "alias: the Aliases list names aide-office-update" "no such line"; fi
+  line=$(sed -n "s/^\[dry-run\] add to .*bashrc: \(alias aide-office-update=.*\)\$/\1/p" "$t/alias.log")
+  if [ -n "$line" ]; then ok "alias: the dry run prints the aide-office-update alias"
+  else fail "alias: the dry run prints the aide-office-update alias" "no alias line in $t/alias.log"; return 0; fi
+  want='https://raw.githubusercontent.com/Uuugh/AIDE-Office/main/install.sh'
+  case $line in
+    *"curl -fsSLO $want && bash install.sh)'") ok "alias: it runs curl -fsSLO on the RAW install.sh and then bash install.sh" ;;
+    *) fail "alias: it runs curl -fsSLO on the RAW install.sh and then bash install.sh" "$line" ;;
+  esac
+  case $line in
+    "alias aide-office-update='(cd "*) ok "alias: it starts in a subshell with cd" ;;
+    *) fail "alias: it starts in a subshell with cd" "$line" ;;
+  esac
+  # Run it: the fake curl records where it ran and puts a one-line install.sh there.
+  fb=$t/fakebin
+  mkdir -p -- "$fb" "$t/elsewhere"
+  printf '%s\n' '#!/bin/sh' 'pwd > curl-ran-in.txt' "echo 'pwd > bash-ran-in.txt' > install.sh" > "$fb/curl"
+  chmod 700 "$fb/curl"
+  rc=0
+  (cd -- "$t/elsewhere" && env -i PATH="$fb:/usr/bin:/bin" LANG=C bash -c "shopt -s expand_aliases
+$line
+aide-office-update
+pwd > caller-after.txt") >"$t/alias-run.log" 2>&1 || rc=$?
+  if [ "$rc" -eq 0 ]; then ok "alias: it runs with a space in the stack path"
+  else fail "alias: it runs with a space in the stack path" "exit $rc: $(tail -n 1 "$t/alias-run.log")"; fi
+  if [ "$(cat "$t/stack with space/curl-ran-in.txt" 2>/dev/null)" = "$t/stack with space" ] \
+    && [ "$(cat "$t/stack with space/bash-ran-in.txt" 2>/dev/null)" = "$t/stack with space" ]; then
+    ok "alias: curl and install.sh both ran in the stack folder"
+  else fail "alias: curl and install.sh both ran in the stack folder" "see $t/stack with space"; fi
+  if [ "$(cat "$t/elsewhere/caller-after.txt" 2>/dev/null)" = "$t/elsewhere" ]; then
+    ok "alias: the folder of the caller does not change"
+  else fail "alias: the folder of the caller does not change" "the caller moved"; fi
+}
+
+# Fix: staff and models keep their owner when PATH_STAFF and PATH_MODELS are unset in .env.
+own_defaults_test() {
+  echo "== own_home with unset PATH_STAFF and PATH_MODELS"
+  # shellcheck disable=SC2016 # the text is searched for as written, $ and all
+  if grep -qF 'own_home "$data" "$(dest STAFF "$data" staff)" "$(dest MODELS "$data" models)" "$(env_get PATH_SSH)"' "$repo/install.sh"; then
+    ok "own_home defaults: main passes the default staff and models paths"
+  else fail "own_home defaults: main passes the default staff and models paths" "the own_home call in install.sh changed"; fi
+  dh=$t/owndef/home
+  make_home "$dh"
+  mkdir -p -- "$t/owndef/stack"
+  : > "$t/owndef/stack/.env"
+  : > "$t/owndef-chown.log"
+  rc=0
+  # shellcheck disable=SC2016 # the arguments are for the bash that runs this: $1 repo, $2 home
+  env -i PATH="$ownbin:/usr/bin:/bin" LANG=C CHOWN_LOG="$t/owndef-chown.log" AIDE_AS_USER=0 \
+    bash -c 'cd "$3" && . "$1/scripts/common.sh" && . "$1/install.sh" && own_home "$2" "$(dest STAFF "$2" staff)" "$(dest MODELS "$2" models)" "$(env_get PATH_SSH)"' \
+    own "$repo" "$dh" "$t/owndef/stack" >"$t/owndef.log" 2>&1 || rc=$?
+  if [ "$rc" -eq 0 ]; then ok "own_home defaults: exits 0"
+  else fail "own_home defaults: exits 0" "exit $rc: $(tail -n 1 "$t/owndef.log")"; fi
+  bad=''
+  for p in staff models; do
+    grep -qF -- " $dh/$p" "$t/owndef-chown.log" && bad="$bad $p"
+  done
+  if [ -z "$bad" ]; then ok "own_home defaults: staff and models are not changed"
+  else fail "own_home defaults: staff and models are not changed" "changed:$bad"; fi
+  if grep -qxF "1000:100 $dh/projects" "$t/owndef-chown.log"; then ok "own_home defaults: projects is still changed"
+  else fail "own_home defaults: projects is still changed" "projects was not changed"; fi
+}
+
 dry_run
 ownership_stub
+alias_test
+own_defaults_test
 
 if [ "$(id -u)" -eq 0 ]; then
   ownership_real
