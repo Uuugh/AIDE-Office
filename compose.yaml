@@ -71,9 +71,16 @@ services:
       SANDBOX_KEY_ENV: ${SANDBOX_KEY_ENV:-OPENCODE_API_KEY}
       SANDBOX_MODEL: ${SANDBOX_MODEL:-}
       SANDBOX_TIMEOUT: ${SANDBOX_TIMEOUT:-900}
-    secrets:
-      - sandbox_api_key
     volumes:
+      # The key is a bind volume, not a compose file secret: the daemon resolves the host path, so the
+      # sandbox runner (which runs this service) needs no access to PATH_SECRETS, inside or outside the stack.
+      # create_host_path false: a missing file fails the run with an error; Docker must not make a directory there.
+      - type: bind
+        source: ${PATH_SECRETS:-./.secrets}/sandbox_api_key
+        target: /run/secrets/sandbox_api_key
+        read_only: true
+        bind:
+          create_host_path: false
       - ${PATH_SANDBOX:-${PATH_HOME:-${PATH_STACK:-.}/aide-office}/sandbox}:/home/aide/sandbox
       - ${PATH_STAFF:-${PATH_HOME:-${PATH_STACK:-.}/aide-office}/staff}:/home/aide/staff:ro
       - ${PATH_SECRETS:-./.secrets}/sandbox_auth:/home/aide/.sandbox-auth
@@ -129,11 +136,10 @@ services:
     restart: unless-stopped
 
 # Secret files, never committed and never mounted into ~/aide-office.
+# sandbox_api_key is not here: the sandbox service mounts it as a bind volume (see there).
 secrets:
   opencode_password:
     file: ${PATH_SECRETS:-./.secrets}/opencode_password
-  sandbox_api_key:
-    file: ${PATH_SECRETS:-./.secrets}/sandbox_api_key
 
 # The sandbox is not on the network of the other services.
 # staff: internal, so the store has no route out. Only aide and store are on it.
