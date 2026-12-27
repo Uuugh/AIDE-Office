@@ -62,7 +62,7 @@ Containers
 |---|---|
 | `aide-cli` | OpenCode in the terminal |
 | `aide-staff-update` | gets the latest agents and skills (only these) |
-| `aide-office-update` | host alias: downloads the newest `install.sh` into the stack folder and runs it again. Your `.env` values are kept and the old `compose.yaml` is saved as `compose.yaml.bak`. Inside the container this name is only a link to `aide-staff-update` |
+| `aide-office-update` | host alias: downloads the newest `install.sh` into the stack folder and runs it again. Your `.env` values are kept and the old `compose.yaml` is saved as `compose.yaml.bak`. |
 | `aide-sandbox` | runs one job in a throwaway AIDE |
 | `aide-sandbox login` | signs the sandbox in to ChatGPT again |
 
